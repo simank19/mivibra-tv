@@ -400,6 +400,13 @@
     if (primary < -4) return -1;
     return Math.max(primary, 0) + secondary * (overlap ? 0.3 : 2.2);
   }
+  var FC = null;
+  try {
+    new MutationObserver(function (ms) {
+      if (!FC) return;
+      for (var i = 0; i < ms.length; i++) if (ms[i].addedNodes.length || ms[i].removedNodes.length) { FC.dirty = true; return; }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
   function usable(el, r) { return !el.disabled && r.width > 0 && r.height > 0; }
   MV.move = function (dir) {
     var root = MV.scope(), cur = document.activeElement;
@@ -424,18 +431,34 @@
       var sc = score(dir, c, cx, cy, r);
       if (sc >= 0 && sc < bestScore) { bestScore = sc; best = el; }
     }
+    // 0) Teclado en pantalla: se mueve entre sus teclas sin medir el resto de la página (antes cada tecla medía
+    //    todos los resultados y el paso de una letra a otra se sentía lento)
+    var kbd = cur.closest('.kbd2');
+    if (kbd) {
+      var keys = kbd.querySelectorAll('.f');
+      for (var ki = 0; ki < keys.length; ki++) consider(keys[ki]);
+      if (best) { best.focus({ preventScroll: true }); return; }
+      if (dir === 'left' || dir === 'right') return;
+    }
     // 1) ◀ ▶ dentro de la misma fila: solo se miran las tarjetas de esa fila
     if (myGroup && (dir === 'left' || dir === 'right')) {
       Array.prototype.forEach.call(myGroup.querySelectorAll('.f'), function (el) { consider(el); });
       if (best) { best.focus({ preventScroll: true }); reveal(best); return; }
     }
     // 2) El resto: se mide cada grupo una sola vez y solo se entra a los que están en esa dirección y cerca
-    var groups = [], seen = new Set();
-    Array.prototype.forEach.call(root.querySelectorAll('.f'), function (el) {
-      var g = el.closest(GROUP);
-      if (!g || !root.contains(g)) { consider2(el); return; }
-      if (seen.has(g)) return; seen.add(g); groups.push(g);
-    });
+    // Los grupos y los botones sueltos se calculan una vez por pantalla (antes, con miles de tarjetas, cada flecha
+    // recorría todas para saber a qué fila pertenecían y bajar de una categoría a otra se sentía pesado)
+    if (!FC || FC.root !== root || FC.dirty) {
+      var gs = [], loose = [], seen = new Set();
+      Array.prototype.forEach.call(root.querySelectorAll('.f'), function (el) {
+        var g = el.closest(GROUP);
+        if (!g || !root.contains(g)) { loose.push(el); return; }
+        if (seen.has(g)) return; seen.add(g); gs.push(g);
+      });
+      FC = { root: root, groups: gs, loose: loose, dirty: false };
+    }
+    var groups = FC.groups.filter(function (g) { return g.isConnected; });
+    FC.loose.forEach(function (el) { if (el.isConnected) consider2(el); });
     if (mini) groups.push(mini);
     if (ytm) groups.push(ytm);
     function consider2(el) {

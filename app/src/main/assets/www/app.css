@@ -1794,3 +1794,13 @@ html .qbtn, html .qprof { background: rgba(255,255,255,.06) !important; border: 
 .side .nav.ico.on .navimg, .side .nav.ico:focus-visible .navimg, .side .nav.ico.kf .navimg { filter: none; }
 @media (min-width: 761px) { .side .navsep { width: 26px; height: 1px; margin: 8px auto; } }
 html .side .mvpill { display: none !important; }
+
+/* Sugerencias del buscador */
+.ssug:empty { display: none; }
+.ssug { flex-wrap: nowrap; overflow-x: auto; margin: 0 0 8px; scrollbar-width: none; }
+.ssug::-webkit-scrollbar { display: none; }
+.ssug .chip { white-space: nowrap; background: transparent !important; border: 1px solid rgba(255,255,255,.14) !important; }
+.ssug .chip svg { width: 14px; height: 14px; margin-right: 6px; opacity: .6; vertical-align: -2px; }
+
+/* Desplazamiento más liviano: las filas no arrastran el scroll de la página */
+.strip { overscroll-behavior-x: contain; }

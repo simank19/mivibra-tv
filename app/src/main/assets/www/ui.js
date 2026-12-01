@@ -2260,12 +2260,12 @@
     var i = document.getElementById(target); if (!i) return;
     i.value = fn(i.value || '');
     // Buscar espera una pausa corta entre letras (en TV box lentos cada búsqueda trababa el teclado)
-    if (target === 'searchIn') { query = i.value; clearTimeout(kbT); kbT = setTimeout(showResults, MV.lite ? 380 : 220); }
+    if (target === 'searchIn') { query = i.value; clearTimeout(kbT); kbT = setTimeout(showResults, MV.lite ? 420 : MV.device.tv ? 300 : 220); saveRecentLater(query); MV.save('lastQuery', query); }
     else if (target === 'ytmIn' || target === 'ytIn' || target === 'musicIn') { /* se busca con Listo */ }
   }
 
   // ---------- Buscar ----------
-  var query = '';
+  var query = MV.load('lastQuery', '') || '';   // lo último que buscaste sigue ahí al volver (aunque cierres la app)
   // ---------- Buscador: relevancia, tolerante a errores y por tipo ----------
   var SIDX = { size: -1, rows: [] }, searchType = 'all', SEARCH_LIM = 60;
   var SRCH = {}, VISC = {}, FUZZY = true, GENC = {};
@@ -2361,22 +2361,34 @@
     return top('Buscar') + '<div class="searchbar glass">' + IC.search + '<input class="in f" id="searchIn" value="' + esc(query) + '" placeholder="' + (MV.isKids() ? 'Busca tus dibujos, películas y canales…' : 'Título, canal, actor del título, género, año…') + '" autocomplete="off" enterkeyhint="search"' + (MV.device.tv ? ' inputmode="none"' : ' data-autofocus') + '>' +
       (voiceOk() && !MV.device.tv ? '<button class="iconbtn f" data-act="kbVoice" data-v="searchIn" aria-label="Buscar por voz">' + IC.mic + '</button>' : '') +
       '<button class="iconbtn f" data-act="kbClear" aria-label="Borrar búsqueda">' + IC.close + '</button></div>' + kb +
-      '<div class="chips" id="stypes"></div><div id="results"></div>';
+      '<div class="chips ssug" id="ssug"></div><div class="chips" id="stypes"></div><div id="results"></div>';
   };
   // Después de buscar (Enter, abrir un resultado o volver a Buscar), al escribir de nuevo se empieza desde cero
   var searchDone = false;
   VIEWS.search.after = function () {
     var inp = document.getElementById('searchIn');
     searchDone = !!query;
-    inp.addEventListener('beforeinput', function (e) { if (searchDone && /^insert/.test(e.inputType || '')) { inp.value = ''; query = ''; } searchDone = false; });
-    inp.addEventListener('focus', function () { if (searchDone && inp.value) setTimeout(function () { try { inp.select(); } catch (er) {} }, 0); });
     var rb = document.getElementById('results'); if (rb) rb.addEventListener('focusin', function () { if (query) searchDone = true; });
     var tb = document.getElementById('stypes'); if (tb) tb.addEventListener('focusin', function () { if (query) searchDone = true; });
-    inp.addEventListener('input', MV.debounce(function () { query = inp.value; showResults(); saveRecentLater(query); }, 180));
+    inp.addEventListener('input', MV.debounce(function () { query = inp.value; MV.save('lastQuery', query); showResults(); saveRecentLater(query); }, 180));
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { saveRecent(query); searchDone = !!query; var f = document.querySelector('#results .card, #results .f'); if (f) f.focus(); } });
     showResults();
   };
+  // Sugerencias mientras escribes: títulos que completan lo escrito (toca uno y se busca ese)
+  function searchSug(q, scored) {
+    var sb = document.getElementById('ssug'); if (!sb) return;
+    var out = [], seen = {}, last = q.split(' ').pop();
+    for (var i = 0; i < scored.length && out.length < 8; i++) {
+      var it = scored[i].it, nm = (MV.cleanTitle ? MV.cleanTitle(it.name) : '') || it.name || '';
+      nm = nm.replace(/\s*[\(\[].*$/, '').replace(/\s+S\d+\s*E\d+.*$/i, '').trim();
+      var n = MV.norm(nm); if (!n || seen[n] || n === q || nm.length > 48) continue;
+      if (n.indexOf(q) < 0 && !n.split(' ').some(function (w) { return w.indexOf(last) === 0; })) continue;
+      seen[n] = 1; out.push(nm);
+    }
+    sb.innerHTML = out.map(function (t) { return '<button class="chip f" data-act="searchFor" data-arg="' + esc(t) + '">' + IC.search + esc(t) + '</button>'; }).join('');
+  }
   function showResults() {
+    if (MV.norm(query).length < 2) { var sg = document.getElementById('ssug'); if (sg) sg.innerHTML = ''; }
     var box = document.getElementById('results'), tbox = document.getElementById('stypes'); if (!box) return;
     if (smart && !query) return showSmart(box, tbox);
     smart = '';
@@ -2407,6 +2419,7 @@
     }
     SRCH = { q: q, ref: idx, vis: vis, rows: hits };
     scored.sort(function (a, b) { return b.sc - a.sc; });
+    searchSug(q, scored);
     var roms = MV.isKids() ? [] : (MV.load('roms', []) || []).filter(isGame).filter(function (r) { var n = MV.norm(r.name); return qw.every(function (w) { return n.indexOf(w) >= 0 || n.split(' ').some(function (x) { return near(w, x); }); }); }).slice(0, 30);
     var counts = {}; STYPES.forEach(function (t) { counts[t[0]] = t[0] === 'games' ? roms.length : t[0] === 'all' ? scored.length + roms.length : scored.filter(function (x) { return typeOk(x.it, t[0]); }).length; });
     if (searchType !== 'all' && !counts[searchType]) searchType = 'all';
@@ -4472,7 +4485,7 @@
     pspUseRA: function () { MV.closeModal(true); P.pspEngine = 'retroarch'; MV.savePrefs(); playRom(MV._pspRom); },
     neoForce: function () { MV.closeModal(true); MV._neoForce = true; playRom(MV._neoRom); },
     voiceGo: function (q) { MV.go('search'); setTimeout(function () { ACT.searchFor(q); }, 80); },
-    searchFor: function (q) { query = q; var i = document.getElementById('searchIn'); if (i) i.value = q; saveRecent(q); showResults(); },
+    searchFor: function (q) { query = q; MV.save('lastQuery', q); var i = document.getElementById('searchIn'); if (i) i.value = q; saveRecent(q); showResults(); },
     clearRecent: function () { MV.save('recentSearch', []); showResults(); },
     langMenu: function (key) {
       var it = key ? (S.byKey[key] || MV.reg[key]) : null;
@@ -4914,7 +4927,7 @@
     saveTmdb: function () { P.tmdbKey = document.getElementById('tmdbKey').value.trim(); MV.savePrefs(); MV.toast('Clave guardada'); },
     clearMeta: function () { MV.toast('Las fichas se volverán a buscar'); S.items.forEach(function (i) { MV.idbDel('meta2:' + i.key); }); },
     // Búsqueda con teclado en pantalla
-    kb: function (c, el) { var t = (el && el.dataset.v) || 'searchIn', fresh = t === 'searchIn' && searchDone; searchDone = false; kbSet(t, function (v) { return (fresh ? '' : v) + c; }); },
+    kb: function (c, el) { var t = (el && el.dataset.v) || 'searchIn'; kbSet(t, function (v) { return v + c; }); },
     kbDel: function (_, el) { var t = (el && el.dataset.v) || 'searchIn'; if (t === 'searchIn') searchDone = false; kbSet(t, function (v) { return v.slice(0, -1); }); },
     kbVoice: function (_, el) { voiceStart((el && el.dataset.v) || 'searchIn'); },
     kbClear: function (_, el) { kbSet((el && el.dataset.v) || 'searchIn', function () { return ''; }); },
