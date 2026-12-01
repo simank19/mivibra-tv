@@ -6308,12 +6308,18 @@
     }
     // Sin libros en listas: el estante muestra lo que abriste de tu equipo
     // El estante (carrusel) muestra solo lo que estás leyendo; "Toda la biblioteca" abre la cuadrícula completa
-    var reading = rr.filter(function (b) { return bookPctOf(b) < 99 && !isRead(b); });
+    var reading = rr.filter(function (b) { var m = isM(b) || /\.(cbz|cbr|cb7)$/i.test(b.path || b.url || b.name || ''); return bookPctOf(b) < 99 && !isRead(b) && (BOOKMODE === 'manga' ? m : !m); });
     var filtering = BOOKQ.trim() || BOOKV !== 'all' || BOOKG || BOOKA || BOOKGEN || BOOKF !== 'all';
     var shelfList = reading;
     var shelf = !BSEL && !P.bookGrid && !filtering && MV.bookShelf && shelfList.length;
     BOOKSHELF = shelf ? shelfList : null;
     if (shelf) html += '<h3 style="margin:6px 0 0">Leyendo ahora <small class="muted">' + reading.length + '</small></h3>' + MV.bookShelf.html(shelfList);
+    if (!all.length && BOOKMODE === 'manga') {
+      var adm = MV.acct.isAdmin && MV.acct.isAdmin();
+      html += '<div class="panel glass" style="text-align:center;padding:40px 24px"><h2>Mangas y manhwas</h2><p class="muted">Aquí solo aparecen mangas, manhwas y cómics (los libros quedan en Lectura). ' + (adm ? 'Publica capítulos desde tu canal de Telegram o una carpeta de Drive, MEGA o MediaFire.' : 'Todavía no hay obras publicadas.') + '</p>' +
+        (adm ? '<div class="btns" style="justify-content:center"><button class="btn f" data-act="lbTg" data-autofocus>' + IC.send + 'Desde Telegram</button><button class="btn ghost f" data-act="lbFolderManga">' + IC.plus + 'Publicar carpeta</button></div>' : '') + '</div>';
+      return html;
+    }
     if (!all.length) {
       html += '<div class="panel glass" style="text-align:center;padding:40px 24px"><h2>Tu biblioteca de lectura</h2><p class="muted">Ninguna de tus listas trae libros, mangas o cómics todavía. Puedes elegir varios archivos de tu equipo a la vez y quedan guardados aquí. Cuando una lista los incluya (PDF, EPUB, CBZ, CBR o CB7) aparecen aquí solos. También puedes agregar la página web donde publicas tus libros: MiVibra los encuentra y los ordena por las categorías de tu página.</p>' +
         '<div class="btns" style="justify-content:center"><button class="btn f" data-act="bookAdd" data-autofocus>' + IC.plus + 'Agregar libros</button></div></div>';
