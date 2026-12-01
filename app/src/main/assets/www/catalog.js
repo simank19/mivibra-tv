@@ -1763,7 +1763,8 @@
   MV.syncCatalog = function () {
     if (syncing) { syncAgain = true; return syncing; }
     var lists = S.lists.filter(function (l) { return MV.listOn(l); });
-    if (!S.items || !S.items.length) return MV.reloadCatalog(false);
+    if (!S.items || !S.items.length) return MV.startCatalog();   // primera vez: Inicio guardado, catálogo guardado o copia de la nube
+    if (S.partial && starting) return starting;
     // La sincronización de la cuenta avisa cambios de nombre, orden, etc.: si las listas activas son las mismas, no se toca nada
     if (curSig && activeSig() === curSig) return Promise.resolve();
     if (!lastAll) {
@@ -1804,13 +1805,21 @@
    * Si nunca se ha cargado nada (primera vez), hace la carga normal.
    */
   var bgRunning = false;
+  var starting = null;
   MV.startCatalog = function () {
+    if (starting) return starting;
     var lists = S.lists.filter(function (l) { return MV.listOn(l); });
     if (!lists.length) return Promise.resolve();
-    return openSnap().then(function (fast) {
+    openHome();
+    var pr = starting = openSnap().then(function (fast) {
       if (!fast) return startFull(lists);
       S.loading = false; MV.emit('catalog');
       MV.loadEpg(false);
+      if (snapListsChanged) {
+        snapListsChanged = false;
+        setTimeout(function () { MV.reloadCatalog(false); }, (MV.lowMem || (MV.device && MV.device.tv)) ? 20000 : 3000);
+        return;
+      }
       // En segundo plano (sin apuro): se leen las listas guardadas para poder actualizarlas y combinarlas después.
       // Solo si hay algo que actualizar: leerlas todas duplica la memoria y en TV modestos cerraba la app.
       var tsm = MV.load('listTs', {}) || {}, dpm = MV.load('listDeep', {}) || {};
@@ -1839,10 +1848,17 @@
         });
       }, (MV.lowMem || (MV.device && MV.device.tv)) ? 45000 : 12000);
     });
+    pr.then(function () { starting = null; }, function () { starting = null; });
+    return pr;
   };
   function startFull(lists) {
     return readCaches(lists).then(function (caches) {
-      if (!caches.some(function (c) { return c && c.items.length; })) return MV.reloadCatalog(false);
+      if (!caches.some(function (c) { return c && c.items.length; })) {
+        return openImg().then(function (ok) {
+          if (!ok) return MV.reloadCatalog(false);
+          S.loading = false; MV.emit('catalog'); MV.loadEpg(false);
+        });
+      }
       var all = caches.map(function (c) { return c ? c.items : []; });
       S.loading = true; S.loadMsg = 'Preparando tu contenido…';
       return chunked(all, function (it, i, arr) { arr[i] = retag(it); }).then(function () {
@@ -1932,6 +1948,7 @@
     snapNewerPending = false;
     (function apply() {
       if (S.loading || !lastAll) return;
+      if (S.fromImg && lastAll.some(function (a) { return !a || !a.length; })) return;   // faltan listas: se queda la copia completa
       if (Date.now() - (MV._lastKey || 0) < 4000 || (MV.modalOpen && MV.modalOpen())) { setTimeout(apply, 3000); return; }
       combine(lastAll, true).then(function (ok) { if (ok !== false) MV.emit('catalog'); });
     })();
@@ -2043,7 +2060,8 @@
     });
   }
   MV.chunked = chunked;
-  function derive(items) {
+  function derive(items, partial) {
+    if (!partial) S.partial = null;
     S.live = items.filter(function (i) { return i.type === 'live'; });
     S.live.forEach(function (i) { if (i.cands) applyProbe(i); });
     // Las novelas van en su propia sección (no se mezclan con Películas ni Series)
@@ -2079,14 +2097,24 @@
         var items = S.items, idx = new Map(), alias = {};
         items.forEach(function (it, i) { idx.set(it, i); });
         Object.keys(S.byKey).forEach(function (k) { var o = S.byKey[k], i = idx.get(o); if (i !== undefined && items[i].key !== k) alias[k] = i; });
-        MV.idbSet('catalogSnap', { sig: snapSig(), lts: MV.load('listTs', {}) || {}, at: Date.now(), items: items, alias: alias, books: S.books || [], hidden: S.hiddenDupes || {} });
+        MV.idbSet('catalogSnap', { sig: snapSig(), lts: MV.load('listTs', {}) || {}, at: Date.now(), items: items, alias: alias, books: S.books || [], hidden: S.hiddenDupes || {}, fromImg: !!S.fromImg });
+        saveHome();
+        if (MV.acct && MV.acct.isAdmin && MV.acct.isAdmin() && !S.fromImg) setTimeout(function () { MV.pushCatalogImage(false); }, 20000);
       } catch (e) {}
     }, 15000);
   }
   /** Abre el catálogo guardado si sigue al día. true = abierto. */
   function openSnap() {
     return MV.idbGet('catalogSnap').then(function (sn) {
-      if (!sn || sn.sig !== snapSig() || !sn.items || !sn.items.length) return false;
+      if (!sn || !sn.items || !sn.items.length) return false;
+      var cur = snapSig();
+      if (sn.sig !== cur) {
+        // Cambiaron las listas (p. ej. publicaste una nueva): se muestra de una vez lo que ya había y se actualiza
+        // en segundo plano. Si cambiaron ajustes de contenido (adultos, solo latino…) sí se vuelve a armar.
+        if (!sameButLists(sn.sig, cur)) return false;
+        snapListsChanged = true;
+      }
+      S.fromImg = !!sn.fromImg;
       var items = sn.items, byKey = {}, byTid = {};
       items.forEach(function (it) { byKey[it.key] = it; if (it.tid) byTid[it.tid] = it; });
       Object.keys(sn.alias || {}).forEach(function (k) { var o = items[sn.alias[k]]; if (o) byKey[k] = o; });
@@ -2100,7 +2128,134 @@
       return true;
     }).catch(function () { return false; });
   }
-  var snapNewer = false;
+  var snapNewer = false, snapListsChanged = false;
+  function sameButLists(a, b) {
+    try { var x = JSON.parse(a), y = JSON.parse(b); return x[0] === y[0] && JSON.stringify(x.slice(2)) === JSON.stringify(y.slice(2)); } catch (e) { return false; }
+  }
+
+  // ---------- Inicio al instante: copia pequeña de lo que se ve al abrir (se pinta antes de leer el catálogo entero) ----------
+  var HK = 'mv:homeSnap';
+  function slim(it) {
+    // Lo pesado (temporadas, episodios) no hace falta para pintar el Inicio; llega con el catálogo completo
+    var o = {}; for (var k in it) { var v = it[k]; if (Array.isArray(v) && v.length > 40 && k !== 'cands') continue; o[k] = v; }
+    return o;
+  }
+  function saveHome() {
+    try {
+      if (S.partial || !S.items || !S.items.length) return;
+      var pick = [], seen = new Set();
+      var add = function (arr, n) { (arr || []).slice(0, n).forEach(function (it) { if (it && it.key && !seen.has(it)) { seen.add(it); pick.push(it); } }); };
+      var cats = { anime: [], kd: [], docs: [] };
+      for (var i = 0; i < S.items.length && (cats.anime.length < 40 || cats.kd.length < 40 || cats.docs.length < 40); i++) {
+        var it = S.items[i]; if (it.type === 'live') continue;
+        if (it.anime && cats.anime.length < 40) cats.anime.push(it);
+        if (it.kdrama && cats.kd.length < 40) cats.kd.push(it);
+        if (it.doc && cats.docs.length < 40) cats.docs.push(it);
+      }
+      add(S.live, 40); add(S.movies, 60); add(S.series, 60); add(S.novelas, 40); add(cats.anime, 40); add(cats.kd, 40); add(cats.docs, 40);
+      try { add(MV.continueList().map(MV.resolve), 30); add(MV.favs().map(MV.resolve), 30); } catch (e) {}
+      var counts = { live: S.live.length, movies: S.movies.length, series: S.series.length, novelas: (S.novelas || []).length,
+        anime: S.items.filter(function (x) { return x.anime && x.type !== 'live'; }).length, kd: S.items.filter(function (x) { return x.kdrama && x.type !== 'live'; }).length, books: (S.books || []).length };
+      var txt = JSON.stringify({ sig: snapSig(), at: Date.now(), counts: counts, items: pick.map(slim) });
+      if (txt.length < 1800000) localStorage.setItem(HK, txt);
+    } catch (e) {}
+  }
+  function openHome() {
+    try {
+      if (S.items && S.items.length) return false;
+      var hs = JSON.parse(localStorage.getItem(HK) || 'null');
+      if (!hs || !hs.items || !hs.items.length) return false;
+      var cur = snapSig(); if (hs.sig !== cur && !sameButLists(hs.sig, cur)) return false;
+      var byKey = {}, byTid = {};
+      hs.items.forEach(function (it) { byKey[it.key] = it; if (it.tid) byTid[it.tid] = it; });
+      S.items = hs.items; S.byKey = byKey; S.byTid = byTid;
+      derive(hs.items, true); S.partial = hs.counts || {};
+      S.loading = false; MV.emit('catalog');
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // ---------- Usuarios nuevos: el catálogo ya armado se descarga de la nube en un solo paso ----------
+  // El equipo del superadministrador (con las mismas listas publicadas y ajustes normales) sube su catálogo armado,
+  // comprimido y en trozos, a app/catimg (+ catimg-0, catimg-1…). Quien abre la app por primera vez con esas mismas
+  // listas lo baja y ve todo en segundos, sin descargar ni procesar cada lista. Después todo sigue igual que siempre.
+  var IMG_CH = 699996;   // caracteres por trozo (múltiplo de 4; cada documento de Firestore admite ~1 MB)
+  MV.imgStatus = MV.load('imgStatus', '');
+  function b64of(u8) { var s = '', B = 32768; for (var i = 0; i < u8.length; i += B) s += String.fromCharCode.apply(null, u8.subarray(i, i + B)); return btoa(s); }
+  function u8of(b) { var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  function gz(txt, dec) {
+    var cs = dec ? new DecompressionStream('gzip') : new CompressionStream('gzip');
+    var data = dec ? txt : new TextEncoder().encode(txt);
+    var stream = new Blob([data]).stream().pipeThrough(cs);
+    return new Response(stream)[dec ? 'text' : 'arrayBuffer']();
+  }
+  function imgStatus(t) { MV.imgStatus = t; MV.save('imgStatus', t); }
+  function sharedIds() {
+    var c = MV.acct && MV.acct.config; if (!c || !c.lists) return null;
+    var t = MV.listTombs ? MV.listTombs() : {};
+    return c.lists.filter(function (l) { return l.enabled !== false && !(t[l.id] && (l.added || 0) <= t[l.id]); }).map(function (l) { return l.id; }).sort().join(',');
+  }
+  var imgBusy = false;
+  MV.pushCatalogImage = function (force) {
+    if (imgBusy || !MV.acct || !MV.acct.isAdmin || !MV.acct.isAdmin() || !window.CompressionStream) return Promise.resolve(false);
+    if (S.loading || S.partial || !S.items || !S.items.length) return Promise.resolve(false);
+    var mine = S.lists.filter(function (l) { return MV.listOn(l); }).map(function (l) { return l.id; }).sort().join(','), pub = sharedIds();
+    if (pub == null) return Promise.resolve(false);
+    if (mine !== pub) { imgStatus('No se subió la copia para usuarios nuevos: en este equipo tienes activas listas distintas a las publicadas'); return Promise.resolve(false); }
+    if (P.adultOn) { imgStatus('No se subió la copia para usuarios nuevos: este equipo tiene activado el contenido para adultos'); return Promise.resolve(false); }
+    var sig = snapSig(), ver = (MV.acct.config && MV.acct.config.listsVer) || 0, last = MV.load('imgUp', {}) || {};
+    if (!force && last.sig === sig && last.ver === ver && Date.now() - (last.at || 0) < 12 * 3600e3) return Promise.resolve(false);
+    imgBusy = true;
+    var items = S.items, idx = new Map(), alias = {};
+    items.forEach(function (it, i) { idx.set(it, i); });
+    Object.keys(S.byKey).forEach(function (k) { var o = S.byKey[k], i = idx.get(o); if (i !== undefined && items[i].key !== k) alias[k] = i; });
+    var txt = JSON.stringify({ sig: sig, at: Date.now(), items: items, alias: alias, books: S.books || [], hidden: S.hiddenDupes || {} });
+    var at = Date.now();
+    return gz(txt).then(function (buf) {
+      var b = b64of(new Uint8Array(buf)), n = Math.ceil(b.length / IMG_CH);
+      if (n > 40) throw new Error('el catálogo es demasiado grande (' + Math.round(buf.byteLength / 1048576) + ' MB comprimido)');
+      return MV.sync.load().then(function (f) {
+        var db = f.firestore(), i = 0;
+        function next() {
+          if (i >= n) return db.doc('app/catimg').set({ sig: sig, at: at, n: n, ver: ver, size: buf.byteLength, items: items.length, by: P.deviceName || '' });
+          var k = i++;
+          return db.doc('app/catimg-' + k).set({ d: b.slice(k * IMG_CH, (k + 1) * IMG_CH), at: at }).then(next);
+        }
+        return next().then(function () {
+          MV.save('imgUp', { sig: sig, ver: ver, at: at });
+          imgStatus('Copia para usuarios nuevos subida (' + items.length.toLocaleString('es') + ' títulos, ' + (Math.round(buf.byteLength / 104857.6) / 10) + ' MB) · versión ' + ver);
+          return true;
+        });
+      });
+    }).catch(function (e) { imgStatus('No se pudo subir la copia para usuarios nuevos: ' + ((e && (e.message || e.code)) || 'error')); return false; })
+      .then(function (r) { imgBusy = false; MV.emit('acct'); return r; });
+  };
+  function openImg() {
+    if (!window.DecompressionStream || !MV.sync || !MV.sync.user) return Promise.resolve(false);
+    var sig = snapSig();
+    return MV.sync.load().then(function (f) {
+      var db = f.firestore();
+      return db.doc('app/catimg').get().then(function (m) {
+        var meta = m.exists ? m.data() : null;
+        if (!meta || meta.sig !== sig || !meta.n) return false;
+        S.loading = true; S.loadMsg = 'Descargando tu contenido listo…'; MV.emit('catalog');
+        var parts = new Array(meta.n);
+        return Promise.all(parts.map(function (_, k) { return db.doc('app/catimg-' + k).get().then(function (d) { var x = d.data() || {}; if (x.at !== meta.at) throw new Error('copia a medio subir'); parts[k] = u8of(x.d); }); })).then(function () {
+          var tot = 0; parts.forEach(function (p) { tot += p.length; });
+          var all = new Uint8Array(tot), o = 0; parts.forEach(function (p) { all.set(p, o); o += p.length; }); parts = null;
+          S.loadMsg = 'Preparando tu contenido…'; MV.emit('catalog');
+          return gz(all, true);
+        }).then(function (txt) {
+          var sn = JSON.parse(txt); txt = null;
+          var lts = MV.load('listTs', {}) || {};
+          S.lists.forEach(function (l) { if (MV.listOn(l)) lts[l.id] = meta.at; });
+          MV.save('listTs', lts);
+          sn.lts = lts; sn.fromImg = true; sn.sig = snapSig();
+          return MV.idbSet('catalogSnap', sn).catch(function () {}).then(function () { return openSnap(); });
+        });
+      });
+    }).catch(function (e) { console.warn('catimg', e); return false; });
+  }
   var combineSeq = 0;
   function combine(all, async) {
     var mySeq = ++combineSeq;
@@ -2226,6 +2381,7 @@
     // Cuántos títulos de cada lista quedaron ocultos porque otra lista tiene una versión mejor
     pairs.forEach(function (pr) { if (pr[0].type !== 'live' && (pr[1].url !== pr[0].url || pr[1].list !== pr[0].list) && !(pr[0].type === 'series' && pr[1].list === pr[0].list)) hidden[pr[0].list] = (hidden[pr[0].list] || 0) + 1; });
     S.items = items; S.byKey = byKey; S.byTid = byTid; S.hiddenDupes = hidden;
+    S.fromImg = false;
     derive(items);
     snapLater();
     }

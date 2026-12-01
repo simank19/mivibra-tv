@@ -215,6 +215,15 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun tgThumb(id: String, fileId: Int) = tgc(id, "thumb", fileId)
     @JavascriptInterface fun tgFetch(id: String, fileId: Int) = tgc(id, "fetch", fileId, tick = true)
     /** MiVibra Podcast: la grabación llega en pedazos (base64) y se guarda en el equipo */
+    /** Limpieza de espacio: instaladores ya usados (actualización y juegos de la tienda) y grabaciones de pódcast viejas */
+    @JavascriptInterface fun cleanFiles(): Int {
+        var n = 0; val now = System.currentTimeMillis()
+        try {
+            File(a.cacheDir, "updates").listFiles()?.forEach { f -> if (now - f.lastModified() > 6 * 3600_000L && f.delete()) n++ }
+            File(a.cacheDir, "podcast").listFiles()?.forEach { f -> if (now - f.lastModified() > 3 * 86400_000L && f.delete()) n++ }
+        } catch (_: Throwable) {}
+        return n
+    }
     @JavascriptInterface fun podChunk(name: String, b64: String, first: Boolean): Boolean = try {
         val f = File(File(a.cacheDir, "podcast").apply { mkdirs() }, name.replace(Regex("[^\\w.-]"), "_"))
         val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)

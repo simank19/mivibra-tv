@@ -237,6 +237,27 @@
       (e.teams.length ? teamRow(e, e.teams[0]) + teamRow(e, e.teams[1]) : '<div class="sp-t"><b>' + esc(e.name) + '</b></div>') +
       '<p>' + esc(line(e)) + '</p><div class="sp-ch">' + chHtml + '</div></button>';
   }
+  // Marcador junto al canal: qué partido en juego (o por empezar en 30 min) está pasando cada canal de deportes
+  var CHM = { ts: -1, at: 0, m: {}, tried: 0 };
+  MV.scoreFor = function (it) {
+    if (!it || it.type !== 'live') return null;
+    if (!DATA.loading && Date.now() - (DATA.ts || 0) > 10 * 60e3 && !(MV.isKids && MV.isKids()) && Date.now() - (CHM.tried || 0) > 5 * 60e3) {
+      CHM.tried = Date.now();
+      fetchAll(false).then(function () { if (MV.viewName && MV.viewName() === 'live' && MV.rerenderQuiet) MV.rerenderQuiet(); });
+    }
+    if (!DATA.events.length) return null;
+    if (CHM.ts !== DATA.ts || Date.now() - CHM.at > 120e3) {
+      var m = {};
+      DATA.events.forEach(function (e) {
+        if (e.stream || !(e.state === 'in' || (e.state === 'pre' && e.start - Date.now() < 30 * 60e3))) return;
+        var ch = channelFor(e); if (ch && !m[ch.key]) m[ch.key] = e;
+      });
+      CHM = { ts: DATA.ts, at: Date.now(), m: m, tried: CHM.tried };
+    }
+    var e = CHM.m[it.key]; if (!e) return null;
+    var txt = e.teams.length === 2 ? e.teams[0].name.slice(0, 12) + (e.state === 'in' ? ' ' + (e.teams[0].score || 0) + '-' + (e.teams[1].score || 0) + ' ' : ' vs ') + e.teams[1].name.slice(0, 12) : e.name;
+    return { live: e.state === 'in', txt: txt, when: e.state === 'pre' ? MV.fmtTime(e.start) : (e.detail || '') };
+  };
   function homeList() { return DATA.events.filter(function (e) { return e.state !== 'pre' || e.start - Date.now() < 36 * 3600e3; }).slice(0, 16); }
   function rowHtml() {
     var evs = homeList(); if (!evs.length) return '';

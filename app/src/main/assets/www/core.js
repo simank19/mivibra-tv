@@ -125,6 +125,9 @@
   MV.idbSet = function (k, v) {
     return db().then(function (d) { return new Promise(function (res) { var t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); }).catch(function () {});
   };
+  MV.idbKeys = function () {
+    return db().then(function (d) { return new Promise(function (res) { try { var r = d.transaction('kv').objectStore('kv').getAllKeys(); r.onsuccess = function () { res(r.result || []); }; r.onerror = function () { res([]); }; } catch (e) { res([]); } }); }).catch(function () { return []; });
+  };
   MV.idbDel = function (k) {
     return db().then(function (d) { return new Promise(function (res) { var t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }).catch(function () {});
   };
@@ -506,4 +509,33 @@
     if (e.target.classList && e.target.classList.contains('f')) e.target.classList.add('kf');
   });
   document.addEventListener('pointerdown', function () { var p = document.querySelector('.kf'); if (p) p.classList.remove('kf'); }, true);
+})();
+
+/* ---------- Limpieza de espacio: una vez al día borra lo que ya no se usa (copias de listas quitadas, respaldos y
+   datos viejos) y en Android los instaladores ya usados. Así la app no crece con el tiempo. ---------- */
+(function () {
+  var MV = window.MV; if (!MV) return;
+  MV.cleanSpace = function (force) {
+    var last = MV.load('cleanAt', 0);
+    if (!force && Date.now() - last < 24 * 3600e3) return Promise.resolve(0);
+    MV.save('cleanAt', Date.now());
+    var S = MV.S || {}, ids = {}; (S.lists || []).forEach(function (l) { ids[l.id] = 1; });
+    if (!(S.lists || []).length) return Promise.resolve(0);   // sin listas leídas todavía: no se toca nada
+    var now = Date.now(), n = 0;
+    return MV.idbKeys().then(function (keys) {
+      var dels = [];
+      keys.forEach(function (k) {
+        k = String(k); var m;
+        if ((m = k.match(/^(list|raw|stpg|stpage):([^:]+)/)) && !ids[m[2]]) dels.push(k);
+        else if ((m = k.match(/^xtsec:([^:]+):/)) && !ids[m[1]]) dels.push(k);
+        else if ((m = k.match(/^bk:[^:]+:(\d+)$/)) && now - +m[1] > 30 * 864e5) dels.push(k);
+      });
+      n = dels.length;
+      return Promise.all(dels.map(function (k) { return MV.idbDel(k); }));
+    }).then(function () {
+      if (window.Android && window.Android.cleanFiles) try { n += +window.Android.cleanFiles() || 0; } catch (e) {}
+      return n;
+    });
+  };
+  setTimeout(function () { MV.cleanSpace(false); }, 90000);
 })();

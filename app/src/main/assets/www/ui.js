@@ -313,17 +313,20 @@
     if (!big) img = img.replace(/(image\.tmdb\.org\/t\/p\/)(w\d+|original)\//, '$1' + (MV.lite ? 'w154' : 'w185') + '/');
     // Logos de canales: se piden ya sin el fondo blanco o negro que traen (si falla, el original)
     var src = isLogo && MV.logoUrl ? MV.logoUrl(img) : img;
+    // LG/Samsung: las carátulas que no son de TMDB llegan a tamaño completo; se piden reducidas (si falla, la original)
+    if (!big && !isLogo && MV.device && MV.device.webtv && /^https?:\/\//.test(img) && !/image\.tmdb\.org|wsrv\.nl/.test(img)) src = 'https://wsrv.nl/?url=' + encodeURIComponent(img.replace(/^https?:\/\//, '')) + '&w=' + (MV.lite ? 160 : 220) + '&q=72&output=webp';
     return '<img class="' + (isLogo ? 'logo' : '') + '"' + (it.st ? ' referrerpolicy="no-referrer"' : '') + (src !== img ? ' data-o="' + esc(img) + '"' : '') + ' loading="lazy" decoding="async" src="' + esc(src) + '" alt="" onerror="if(this.dataset.o){this.src=this.dataset.o;this.removeAttribute(\'data-o\');return}this.outerHTML=\'' + mono.replace(/'/g, "\\'").replace(/"/g, '&quot;') + '\'">';
   }
   function card(it, kind, i) {
     reg(it);
     kind = kind || (it.type === 'live' ? 'ch' : 'poster');
     var sub = '';
+    var scr = it.type === 'live' && MV.scoreFor ? MV.scoreFor(it) : null;
     if (it.type === 'live') { var nn = MV.nowNext(it); sub = nn.now ? nn.now.t : (it.group || ''); }
     else sub = [it.year, it.type === 'series' ? 'Serie' : '', it.type === 'tmdb' ? it.group : catOf(it)].filter(Boolean).join(' · ');
     var prog = MV.progressOf(it.key), tag = it.type === 'tmdb' ? (it.have ? 'EN TUS LISTAS' : '') : it.platform ? D.platformName(it.platform).toUpperCase() : it.kdrama ? 'K-DRAMA' : it.novela ? 'NOVELA' : it.anime ? 'ANIME' : it.ia ? 'CLÁSICO' : '';
     return '<button class="card ' + kind + (it.adult ? ' adult' : '') + ' f" style="--h:' + MV.hue(it.name) + ';animation-delay:' + Math.min(i || 0, 12) * 0.04 + 's" data-act="open" data-key="' + esc(it.key) + '" data-fid="c-' + MV.hash(it.key) + '">' +
-      '<div class="th">' + thumbInner(it) + (it.num ? '<span class="num">' + esc(it.num) + '</span>' : '') + (tag ? '<span class="tag">' + tag + '</span>' : '') + '<div class="shine"></div></div>' +
+      '<div class="th">' + thumbInner(it) + (it.num ? '<span class="num">' + esc(it.num) + '</span>' : '') + (scr ? '<span class="scorebadge' + (scr.live ? ' on' : '') + '">' + (scr.live ? '<i></i>' : '') + esc(scr.txt) + (scr.when ? ' · ' + esc(scr.when) : '') + '</span>' : tag ? '<span class="tag">' + tag + '</span>' : '') + '<div class="shine"></div></div>' +
       '<div class="meta"><b>' + esc(it.name) + '</b><span>' + esc(sub) + '</span>' + (prog ? '<div class="prog"><i style="width:' + Math.round(prog.pos / prog.dur * 100) + '%"></i></div>' : '') + '</div></button>';
   }
   function row(title, items, kind, sub, more) {
@@ -647,13 +650,14 @@
     var kd = MV.visible(MV.memoCat('kd', function () { return S.items.filter(function (i) { return i.kdrama && i.type !== 'live'; }); }));
     var saved = MV.savedList ? MV.savedList().map(MV.resolve) : [];
     if (P.homeStyle !== 'cards') return vidrioHome(html, live, movies, series, anime, kd, favs, saved, cont);
+    var pc = function (k, n) { return S.partial && S.partial[k] != null ? Math.max(n, S.partial[k]) : n; };   // Inicio al instante: totales reales
     html = '<div class="hhead"><span>MiVibra TV</span><h1>Inicio</h1></div>' + homeCats([
-      ['live', 'En vivo', IC.live, live.length, 'canales', 'c1'], ['movies', 'Películas', IC.movie, movies.length, 'películas', 'c2'],
-      ['series', 'Series', IC.series, series.length, 'series', 'c3'], ['anime', 'Anime', IC.anime, anime.length, 'títulos', 'c4'],
-      ['kdrama', 'Doramas', IC.kdrama, kd.length, 'títulos', 'c5'], ['novelas', 'Novelas', IC.novela, (S.novelas || []).length, 'novelas', 'c6'],
+      ['live', 'En vivo', IC.live, pc('live', live.length), 'canales', 'c1'], ['movies', 'Películas', IC.movie, pc('movies', movies.length), 'películas', 'c2'],
+      ['series', 'Series', IC.series, pc('series', series.length), 'series', 'c3'], ['anime', 'Anime', IC.anime, pc('anime', anime.length), 'títulos', 'c4'],
+      ['kdrama', 'Doramas', IC.kdrama, pc('kd', kd.length), 'títulos', 'c5'], ['novelas', 'Novelas', IC.novela, pc('novelas', (S.novelas || []).length), 'novelas', 'c6'],
       ['favs', 'Favoritos', IC.star, favs.length, 'guardados', 'c7'], ['saved', 'Mi lista', IC.bookmark, saved.length, 'para ver después', 'c8']
-    ]) + html;
-    html += row('En vivo', coFirst(live).slice(0, 30), 'ch', live.length + ' canales', 'live');
+    ]) + spotlight(movies, series) + html;
+    html += row('En vivo', coFirst(live).slice(0, 30), 'ch', pc('live', live.length) + ' canales', 'live');
     html += row('Continuar viendo', cont.map(function (c) { return MV.resolve(c); }), 'wide');
     html += row('Favoritos', favs.slice(0, 30));
     if (saved.length) html += row('Mi lista', saved.slice(0, 30));
@@ -762,7 +766,53 @@
       '<circle cx="' + (60 + R * Math.cos(a)).toFixed(1) + '" cy="' + (60 + R * Math.sin(a)).toFixed(1) + '" r="6.5" class="kn"></circle></svg>' +
       '<div class="rc"><b>' + Math.round(pct * 100) + '%</b></div></div>';
   }
+  // ---------- Spotlight: un título grande destacado arriba (fondo, información y botones), cambia solo cada 9 s ----------
+  var SPOT = { i: 0, picks: [], t: null };
+  function spotPicks(movies, series) {
+    var y = new Date().getFullYear(), seen = {};
+    var good = function (it) { return it && MV.poster(it) && !it.adult && !seen[MV.norm(it.name)] && (seen[MV.norm(it.name)] = 1); };
+    var recent = function (arr) { return MV.visible(arr).filter(function (it) { return +String(it.year || '').slice(0, 4) >= y - 2; }); };
+    var pool = recent(movies).slice(0, 80).concat(recent(series).slice(0, 40));
+    if (pool.length < 6) pool = pool.concat(MV.visible(movies).slice(0, 40), MV.visible(series).slice(0, 20));
+    var withPlot = pool.filter(function (it) { return it.plot; }), rest = pool.filter(function (it) { return !it.plot; });
+    pool = withPlot.concat(rest);
+    // Cambia cada día (no siempre los mismos)
+    var off = Math.floor(Date.now() / 864e5) % Math.max(1, Math.min(pool.length, 30));
+    pool = pool.slice(off).concat(pool.slice(0, off));
+    return pool.filter(good).slice(0, 6);
+  }
+  function spotSlide(it, on) {
+    var img = MV.poster(it) || '', meta = [itemYear(it), it.type === 'series' ? 'Serie' : 'Película', catOf(it), it.platform ? D.platformName(it.platform) : ''].filter(Boolean).join(' · ');
+    var prog = MV.progressOf(it.key);
+    return '<div class="spot-s' + (on ? ' on' : '') + '">' +
+      '<div class="spot-bg"><img src="' + esc(img) + '" alt="" loading="lazy" decoding="async"></div>' +
+      '<div class="spot-in"><span class="spot-k">Destacado</span><h2>' + esc(MV.cleanTitle ? MV.cleanTitle(it.name) || it.name : it.name) + '</h2>' +
+      '<span class="spot-m">' + esc(meta) + '</span>' + (it.plot ? '<p>' + esc(it.plot) + '</p>' : '') +
+      '<div class="spot-b">' + (it.type === 'series' ? '<button class="btn f" data-act="open" data-key="' + esc(it.key) + '">' + IC.play + 'Ver episodios</button>' :
+        prog ? '<button class="btn f" data-act="resume" data-key="' + esc(it.key) + '">' + IC.play + 'Continuar</button>' : '<button class="btn f" data-act="play" data-key="' + esc(it.key) + '">' + IC.play + 'Reproducir</button>') +
+      '<button class="btn ghost f" data-act="open" data-key="' + esc(it.key) + '">Más info</button></div></div>' +
+      '<img class="spot-p" src="' + esc(img) + '" alt="" loading="lazy" decoding="async"></div>';
+  }
+  function spotlight(movies, series) {
+    if (P.spotOff || MV.isKids()) return '';
+    var picks = SPOT.picks = spotPicks(movies, series);
+    if (!picks.length) return '';
+    picks.forEach(function (it) { MV.reg[it.key] = it; });
+    if (SPOT.i >= picks.length) SPOT.i = 0;
+    clearInterval(SPOT.t); SPOT.t = setInterval(spotNext, 9000);
+    return '<section class="spot" id="spot" aria-label="Destacado">' + picks.map(function (it, i) { return spotSlide(it, i === SPOT.i); }).join('') +
+      '<div class="spot-d">' + picks.map(function (_, i) { return '<button class="spot-dot f' + (i === SPOT.i ? ' on' : '') + '" data-act="spotGo" data-arg="' + i + '" aria-label="Destacado ' + (i + 1) + '"></button>'; }).join('') + '</div></section>';
+  }
+  function spotNext(to) {
+    var box = document.getElementById('spot'); if (!box) { clearInterval(SPOT.t); return; }
+    if (to == null && (box.contains(document.activeElement) || MV.playing || document.hidden)) return;   // no se mueve mientras lo miras con el control
+    var ss = box.querySelectorAll('.spot-s'), ds = box.querySelectorAll('.spot-dot'); if (!ss.length) return;
+    SPOT.i = to != null ? +to : (SPOT.i + 1) % ss.length;
+    for (var k = 0; k < ss.length; k++) { ss[k].classList.toggle('on', k === SPOT.i); if (ds[k]) ds[k].classList.toggle('on', k === SPOT.i); }
+  }
+  MV.spotGo = spotNext;
   function vidrioHome(html, live, movies, series, anime, kd, favs, saved, cont) {
+    var PC = function (k, n) { return S.partial && S.partial[k] != null ? Math.max(n, S.partial[k]) : n; };
     var p = MV.profile(), ck = clockParts();
     var hist = MV.pdata().history || [], lastLive = null;
     for (var hi = 0; hi < hist.length && !lastLive; hi++) {
@@ -784,9 +834,10 @@
     MV._heroIt = heroIt;
     var out = '<div class="vhead"><div class="t"><span class="kick">' + esc(cap(new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }))) + '</span>' +
       '<h1>' + greet() + (p ? ', ' + esc(p.name) : '') + '</h1>' +
-      '<span class="sub">' + [live.length ? live.length.toLocaleString('es-CO') + ' canales en vivo' : '', movies.length ? movies.length.toLocaleString('es-CO') + ' películas' : '', series.length ? series.length.toLocaleString('es-CO') + ' series' : ''].filter(Boolean).join(' · ') + '</span></div>' +
+      '<span class="sub">' + [PC('live', live.length) ? PC('live', live.length).toLocaleString('es-CO') + ' canales en vivo' : '', PC('movies', movies.length) ? PC('movies', movies.length).toLocaleString('es-CO') + ' películas' : '', PC('series', series.length) ? PC('series', series.length).toLocaleString('es-CO') + ' series' : ''].filter(Boolean).join(' · ') + '</span></div>' +
       hdrNow() + '</div>';
     out += html;   // celebración, cargando y "continúa desde otro dispositivo"
+    out += spotlight(movies, series);
     out += '<div class="vmodes">' + HMODES.map(function (m) {
       return '<button class="vmode f" data-act="homeMode" data-arg="' + m[0] + '"><span class="ic">' + m[1] + '</span><span class="tx"><b>' + m[2] + '</b><small>' + m[3] + '</small></span></button>';
     }).join('') + '</div>';
@@ -2791,6 +2842,7 @@
           esc(MV.acct.pushError || (pv.at ? 'Publicada el ' + new Date(pv.at).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (pv.by ? ' desde ' + pv.by : '') + '. Todos tus equipos y usuarios ven esta versión.' : 'Aún no has publicado con versión: toca Publicar listas.')) + '</span></div>' +
         '<button class="btn sm f' + (pend ? '' : ' ghost') + '" data-act="pushNow">' + IC.refresh + 'Publicar listas</button></div>' +
         (pend ? '<div class="line"><div class="t"><b>⚠ Cambios sin publicar en este equipo</b><span>' + [pend.add ? pend.add + (pend.add === 1 ? ' lista nueva' : ' listas nuevas') : '', pend.del ? pend.del + (pend.del === 1 ? ' lista quitada' : ' listas quitadas') : '', !pend.add && !pend.del ? 'listas editadas' : ''].filter(Boolean).join(' · ') + '. Tus usuarios y tus otros equipos no los ven hasta que publiques.</span></div><button class="btn sm f" data-act="lsDiscard">Dejar igual a lo publicado</button></div>' : '') +
+        '<div class="line"><div class="t"><b>Copia lista para usuarios nuevos</b><span>' + esc(MV.imgStatus || 'Se sube sola desde este equipo cuando termina de armar el catálogo con las listas publicadas. Quien instala la app la baja y ve todo en segundos.') + '</span></div><button class="btn ghost sm f" data-act="imgPush">Subir ahora</button></div>' +
         (function () {
           var kb = Math.round((MV.acct.configSize ? MV.acct.configSize() : 0) / 1024), warn = kb > 800 || (MV.acct.partsDenied && MV.acct.partsDenied());
           return '<div class="line"><div class="t"><b>' + (warn ? '⚠ ' : '') + 'Espacio de lo compartido: ' + kb + ' KB de 1024</b><span>' +
@@ -4280,6 +4332,18 @@
       MV.extractLists(paint);
       if (MV.EXT) paint(MV.EXT);
     },
+    imgPush: function () {
+      if (!MV.pushCatalogImage) return;
+      if (!window.CompressionStream) return MV.toast('Este equipo no puede preparar la copia; súbela desde tu celular', 5000);
+      MV.toast('Subiendo la copia del catálogo para usuarios nuevos…', 4000);
+      MV.pushCatalogImage(true).then(function (ok) { MV.toast(ok ? 'Copia subida' : (MV.imgStatus || 'No se subió'), 6000); MV.rerender(); });
+    },
+    spotGo: function (i) { MV.spotGo(+i); },
+    discMode: function (m) { EXP.mode = m; MV.save('discMode', m); MV.rerender(); },
+    expType: function (v) { EXP.type = v; EXP.genre = ''; limits.explore = 60; keepPlace(); },
+    expGenre: function (v) { EXP.genre = v; limits.explore = 60; keepPlace(); },
+    expYear: function (v) { EXP.year = v; limits.explore = 60; keepPlace(); },
+    expSort: function (v) { EXP.sort = v; limits.explore = 60; keepPlace(); },
     devBad: function () { DEVBAD = !DEVBAD; MV.rerender(); },
     lsDiscard: function () {
       var pd = MV.acct.listsPending && MV.acct.listsPending(); if (!pd) return;
@@ -5160,8 +5224,45 @@
     // Al cambiar tus listas, recalcula qué títulos ya tienes
     Object.keys(DISC.rows).forEach(function (k) { DISC.rows[k].forEach(function (t) { t.have = matchHave(t); }); });
   });
+  // ---------- Descubrir › Explorar: cuadrícula de todo tu catálogo con filtros por tipo, género y año ----------
+  var EXP = { mode: MV.load('discMode', 'explore'), type: 'all', genre: '', year: '', sort: 'new' };
+  var EXP_TYPES = [['all', 'Todo'], ['movie', 'Películas'], ['series', 'Series'], ['anime', 'Anime'], ['kd', 'Doramas'], ['novela', 'Novelas'], ['doc', 'Documentales']];
+  var EXP_YEARS = [['', 'Cualquier año'], ['y0', 'Este año'], ['y1', 'Año pasado'], ['2020', '2020s'], ['2010', '2010s'], ['2000', '2000s'], ['1990', '1990s'], ['old', 'Antes de 1990']];
+  var EXP_SORT = [['new', 'Recién agregadas'], ['year', 'Más nuevas'], ['az', 'A-Z']];
+  function expBase() {
+    var t = EXP.type, all = MV.visible(S.items || []).filter(function (i) { return i.type === 'movie' || i.type === 'series'; });
+    return all.filter(function (i) {
+      return t === 'all' || (t === 'movie' && i.type === 'movie' && !i.anime && !i.novela) || (t === 'series' && i.type === 'series' && !i.anime && !i.kdrama && !i.novela) ||
+        (t === 'anime' && i.anime) || (t === 'kd' && i.kdrama) || (t === 'novela' && i.novela) || (t === 'doc' && i.doc);
+    });
+  }
+  function expView(head) {
+    var base = expBase(), y = new Date().getFullYear();
+    var gens = MV.genresOf(base).slice(0, 16);
+    var items = base.filter(function (i) {
+      if (EXP.genre && (i.genres || []).indexOf(EXP.genre) < 0) return false;
+      if (!EXP.year) return true;
+      var iy = +itemYear(i) || 0; if (!iy) return false;
+      return EXP.year === 'y0' ? iy === y : EXP.year === 'y1' ? iy === y - 1 : EXP.year === 'old' ? iy < 1990 : iy >= +EXP.year && iy < +EXP.year + 10;
+    });
+    if (EXP.sort === 'year') items = items.slice().sort(function (a, b) { return (+itemYear(b) || 0) - (+itemYear(a) || 0); });
+    else if (EXP.sort === 'az') items = items.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'es'); });
+    else items = items.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
+    var ch = function (list, cur, act) { return '<div class="chips">' + list.map(function (c) { return '<button class="chip f' + (cur === c[0] ? ' on' : '') + '" data-act="' + act + '" data-arg="' + esc(c[0]) + '">' + esc(c[1]) + (c[2] != null ? ' <small>' + c[2] + '</small>' : '') + '</button>'; }).join('') + '</div>'; };
+    return head +
+      '<div class="expf">' + ch(EXP_TYPES, EXP.type, 'expType') +
+      ch([['', 'Todos los géneros']].concat(gens.map(function (g) { return [g.id, g.name, g.count]; })), EXP.genre, 'expGenre') +
+      ch(EXP_YEARS, EXP.year, 'expYear') + ch(EXP_SORT, EXP.sort, 'expSort') + '</div>' +
+      '<p class="muted" style="margin:6px 0 12px">' + items.length.toLocaleString('es') + ' títulos</p>' +
+      (items.length ? grid(items, 'poster', 'explore') : '<div class="empty glass"><p class="muted">No hay títulos con esos filtros.</p></div>');
+  }
   VIEWS.discover = function () {
-    var head = top('Descubrir', '<button class="pill f" data-act="discOnly">' + (DISC.onlyHave ? '✓ ' : '') + 'Solo lo que tengo</button>');
+    var tabs = '<div class="chips" style="margin:-4px 0 14px">' + [['explore', 'Explorar tu catálogo'], ['trend', 'Tendencias']].map(function (t) { return '<button class="chip f' + (EXP.mode === t[0] ? ' on' : '') + '" data-act="discMode" data-arg="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    if (EXP.mode === 'explore') {
+      if (!S.lists.some(MV.listOn)) return top('Descubrir') + tabs + emptyLists();
+      return expView(top('Descubrir') + tabs);
+    }
+    var head = top('Descubrir', '<button class="pill f" data-act="discOnly">' + (DISC.onlyHave ? '✓ ' : '') + 'Solo lo que tengo</button>') + tabs;
     if (!P.tmdbKey) {
       return head + '<div class="empty glass"><h2>Falta la clave de TMDB</h2><p class="muted">' +
         (MV.acct.canEdit() ? 'Pon tu clave gratuita de themoviedb.org en Ajustes › Sinopsis y carátulas para ver tendencias, estrenos y lo más popular.' : 'El administrador aún no ha configurado esta sección.') + '</p>' +
@@ -6200,7 +6301,7 @@
     var diag = t('openDiag', '', IC.settings, MV.device.desktop ? 'Soporte MiVibra PC' : MV.device.tv ? 'Soporte MiVibra · TV box' : 'Diagnóstico MiVibra', MV.device.desktop ? 'Diagnóstico, limpieza y optimización' : 'Revisa y mejora tu equipo', 'diag');
     return top('Utilidades') +
       sec('Música y audio', [u('music'), u('podcast'), u('radio')]) +
-      sec('Videos y en vivo', [u('youtube'), t('nav', 'streams', IC.play, 'Twitch y Kick', 'Transmisiones en vivo aquí mismo', 'streams'), t('nav', 'sports', IC.sports || IC.trophy, 'Deportes', 'Partidos de hoy y mañana, tus equipos', 'sports'), u('telegram'), t('nav', 'webvids', IC.globe, 'Mis páginas', 'Videos de tus páginas web', 'webvids')]) +
+      sec('Videos y en vivo', [u('youtube'), t('nav', 'party', IC.chat || IC.play, 'Fiesta', MV.party && MV.party.on ? 'Sala ' + MV.party.code + ' · ver juntos' : 'Ver juntos con amigos, chat y voz', 'party'), t('nav', 'streams', IC.play, 'Twitch y Kick', 'Transmisiones en vivo aquí mismo', 'streams'), t('nav', 'sports', IC.sports || IC.trophy, 'Deportes', 'Partidos de hoy y mañana, tus equipos', 'sports'), u('telegram'), t('nav', 'webvids', IC.globe, 'Mis páginas', 'Videos de tus páginas web', 'webvids')]) +
       sec('Juegos, lectura y cursos', [u('games'), u('books'), u('cursos'), t('nav', 'achievements', IC.trophy, 'Logros', MV.ach ? 'Nivel ' + MV.ach.level().n + ' · ' + MV.ach.level().title : 'Tu nivel y medallas', 'ach')]) +
       sec('Herramientas', [t('nav', 'photos', IC.image, 'Fotos', 'Galería, USB, Drive, MEGA o el celular', 'photos'), u('browser'),
         A && A.remoteFind && !(MV.device && MV.device.tv) ? t('nav', 'phoneRemote', IC.phone, 'Control de la TV', 'Usa este celular como control', 'phremote') : '',
