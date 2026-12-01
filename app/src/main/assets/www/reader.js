@@ -26,6 +26,22 @@
   /** MediaFire: la página del archivo trae el enlace directo de descarga (cambia con el tiempo, por eso se pide al abrir). */
   function bookSrc(item) {
     var u = item.url || '';
+    // Capítulos publicados desde un canal de Telegram (tg:canal/mensaje): se bajan con la sesión de Telegram de quien lee
+    var tg = /^tg:([\w]{4,40})\/(\d+)/.exec(u);
+    if (tg) {
+      if (!MV.tgReady) return Promise.reject(new Error('Telegram funciona en la app instalada'));
+      return MV.tgReady().then(function (ok) {
+        if (!ok) throw new Error('Para leer este capítulo inicia sesión con tu Telegram');
+        return MV.call('tgPublic', [tg[1]]);
+      }).then(function (ch) { return MV.call('tgMessage', [String(ch.id), String(tg[2])]); }).then(function (m) {
+        if (!m || !m.fileId) throw new Error('Ese capítulo ya no está en el canal');
+        MV.toast('Bajando el capítulo desde Telegram…', 2500);
+        return MV.call('tgFetch', [+m.fileId]).then(function (path) {
+          var ext = ((m.name || '').match(/\.(pdf|epub|cbz|cbr|cb7)$/i) || [, 'pdf'])[1].toLowerCase();
+          return MV.mediaUrl ? MV.mediaUrl(path, ext) : path;
+        });
+      });
+    }
     if (!/mediafire\.com\/(file|view|download)\//i.test(u)) return Promise.resolve(u);
     return MV.getText(u, { 'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36' }).then(function (h) {
       var m = String(h).match(/href="(https?:\/\/download\d*\.mediafire\.com\/[^"]+)"/i) || String(h).match(/"(https?:\/\/download\d*\.mediafire\.com\/[^"\s]+)"/i);

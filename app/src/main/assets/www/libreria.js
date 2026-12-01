@@ -164,6 +164,48 @@
       FIELDS.map(function (f) { var v = esc(F[f[0]] || ''); return '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">' + f[1] + '</label>' + (f[0] === 'descripcion' ? '<textarea class="in f" id="lbf-' + f[0] + '" rows="3">' + v + '</textarea>' : '<input class="in f" id="lbf-' + f[0] + '" value="' + v + '" placeholder="' + esc(f[2]) + '">'); }).join('') +
       '<div class="btns" style="margin-top:14px"><button class="btn f" data-act="lbSaveForm">' + (F.id ? 'Guardar cambios' : 'Publicar') + '</button><button class="btn ghost f" data-act="closeModal">Cancelar</button></div>');
   }
+  // ---------- Mangas y manhwas desde un canal de Telegram: cada PDF/CBZ/CBR del canal queda como un capítulo ----------
+  var TGK = 'manga';
+  function tgForm() {
+    MV.modal('<h2>Publicar desde Telegram</h2><p class="muted">Escribe el nombre de tu canal público (por ejemplo @micanal o t.me/micanal). Cada PDF, CBZ o CBR del canal queda como un capítulo en Mangas. Para leerlos, cada usuario usa su propia sesión de Telegram.</p>' +
+      '<input class="in f" id="lbtg-ch" placeholder="@micanal" data-autofocus>' +
+      '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Nombre de la obra (opcional; si lo dejas vacío se usa el nombre del canal)</label><input class="in f" id="lbtg-obra">' +
+      '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Solo archivos que contengan (opcional, para tomar solo una obra del canal)</label><input class="in f" id="lbtg-q">' +
+      '<div class="chips" style="margin-top:10px">' + ['manga', 'manhwa', 'comic'].map(function (k) { return '<button class="chip f' + (k === TGK ? ' on' : '') + '" data-act="lbTgKind" data-arg="' + k + '">' + KIND[k] + '</button>'; }).join('') + '</div>' +
+      '<p id="lbtg-msg" class="muted" style="min-height:22px;margin:12px 0 0"></p>' +
+      '<div class="btns"><button class="btn f" data-act="lbTgGo" id="lbtg-go">Buscar capítulos y publicar</button><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
+  }
+  function tgGo() {
+    var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }, msg = function (t) { var e = document.getElementById('lbtg-msg'); if (e) e.textContent = t; };
+    var ch = v('lbtg-ch').replace(/^@/, '').replace(/^(https?:\/\/)?t\.me\//, '').split(/[\/?]/)[0], obra = v('lbtg-obra'), q = MV.norm(v('lbtg-q'));
+    if (!/^\w{4,40}$/.test(ch)) return msg('Escribe el nombre del canal (letras, números y _).');
+    if (!MV.tgReady) return msg('Telegram funciona en la app instalada.');
+    var btn = document.getElementById('lbtg-go'); if (btn) btn.disabled = true;
+    msg('Conectando con Telegram…');
+    MV.tgReady().then(function (ok) {
+      if (!ok) throw new Error('Inicia sesión con tu Telegram para leer el canal');
+      return MV.call('tgPublic', [ch]);
+    }).then(function (c) {
+      msg('Leyendo los mensajes de ' + (c.title || ch) + '…');
+      return MV.call('tgHistory', [String(c.id), 5000]).then(function (items) { return { c: c, items: items || [] }; });
+    }).then(function (r) {
+      var docs = r.items.filter(function (m) { return m.kind === 'doc' && /\.(pdf|cbz|cbr|cb7|epub)$/i.test(m.name || '') && (!q || MV.norm((m.name || '') + ' ' + (m.caption || '')).indexOf(q) >= 0); });
+      if (!docs.length) throw new Error('No encontré PDF, CBZ ni CBR en el canal' + (q ? ' con ese texto' : ''));
+      var user = r.c.username || ch, cur = raw(), have = {}; cur.forEach(function (b) { have[b.url] = 1; });
+      var stamp = Date.now(), add = docs.filter(function (m) { return !have['tg:' + user + '/' + m.msgId]; }).map(function (m, i) {
+        var name = String(m.name).replace(/\.(pdf|cbz|cbr|cb7|epub)$/i, '').replace(/[_]+/g, ' ').trim();
+        return { id: 'l-tg' + (stamp + i).toString(36), tipo: TGK, nombre: name.slice(0, 160), categoria: (obra || r.c.title || user).slice(0, 80), url: 'tg:' + user + '/' + m.msgId, archivo: String(m.name).slice(-60), descripcion: String(m.caption || '').slice(0, 400), at: stamp };
+      });
+      if (!add.length) { msg('Todo lo del canal ya estaba publicado.'); if (btn) btn.disabled = false; return; }
+      MV.closeModal(true);
+      publish(add.concat(cur), add.length + ' capítulos publicados desde Telegram');
+    }).catch(function (e) { msg((e && e.message) || 'No se pudo leer el canal'); if (btn) btn.disabled = false; });
+  }
+  Object.assign(MV.ACT, {
+    lbTg: function () { TGK = 'manga'; tgForm(); },
+    lbTgKind: function (k, el) { TGK = k; var p = el && el.parentNode; if (p) [].forEach.call(p.children, function (c) { c.classList.toggle('on', c === el); }); },
+    lbTgGo: function () { tgGo(); }
+  });
   function publish(list, msg) {
     if (!MV.acct || !MV.acct.push) { MV.toast('Inicia sesión con la cuenta de superadministrador'); return; }
     MV.acct.push({ librosExtra: list }).then(function () { if (MV.acct.pushError) return; if (MV.acct.config) MV.acct.config.librosExtra = list; MV.save('librosExtra', list); MV.toast(msg, 3500); MV.rerender(); });
