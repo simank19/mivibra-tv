@@ -167,8 +167,8 @@
   // ---------- Mangas y manhwas desde un canal de Telegram: cada PDF/CBZ/CBR del canal queda como un capítulo ----------
   var TGK = 'manga';
   function tgForm() {
-    MV.modal('<h2>Publicar desde Telegram</h2><p class="muted">Escribe el nombre de tu canal público (por ejemplo @micanal o t.me/micanal). Cada PDF, CBZ o CBR del canal queda como un capítulo en Mangas. Para leerlos, cada usuario usa su propia sesión de Telegram.</p>' +
-      '<input class="in f" id="lbtg-ch" placeholder="@micanal" data-autofocus>' +
+    MV.modal('<h2>Publicar desde Telegram</h2><p class="muted">Pega el enlace de tu canal público (https://t.me/micanal) o su nombre (@micanal). Cada PDF, CBZ o CBR del canal queda como un capítulo en Mangas. Para leerlos, cada usuario usa su propia sesión de Telegram.</p>' +
+      '<input class="in f" id="lbtg-ch" placeholder="https://t.me/micanal" data-autofocus>' +
       '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Nombre de la obra (opcional; si lo dejas vacío se usa el nombre del canal)</label><input class="in f" id="lbtg-obra">' +
       '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Solo archivos que contengan (opcional, para tomar solo una obra del canal)</label><input class="in f" id="lbtg-q">' +
       '<div class="chips" style="margin-top:10px">' + ['manga', 'manhwa', 'comic'].map(function (k) { return '<button class="chip f' + (k === TGK ? ' on' : '') + '" data-act="lbTgKind" data-arg="' + k + '">' + KIND[k] + '</button>'; }).join('') + '</div>' +
@@ -177,8 +177,9 @@
   }
   function tgGo() {
     var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }, msg = function (t) { var e = document.getElementById('lbtg-msg'); if (e) e.textContent = t; };
-    var ch = v('lbtg-ch').replace(/^@/, '').replace(/^(https?:\/\/)?t\.me\//, '').split(/[\/?]/)[0], obra = v('lbtg-obra'), q = MV.norm(v('lbtg-q'));
-    if (!/^\w{4,40}$/.test(ch)) return msg('Escribe el nombre del canal (letras, números y _).');
+    var raw0 = v('lbtg-ch'), ch = raw0.replace(/^@/, '').replace(/^(https?:\/\/)?(www\.)?(t|telegram)\.(me|dog)\/(s\/)?/i, '').split(/[\/?#]/)[0], obra = v('lbtg-obra'), q = MV.norm(v('lbtg-q'));
+    if (/^(\+|joinchat|c)$/i.test(ch) || /t\.me\/(\+|joinchat\/|c\/)/i.test(raw0)) return msg('Ese es un enlace de canal privado. Pon el canal como público (con nombre @…) y pega su enlace https://t.me/nombre.');
+    if (!/^\w{4,40}$/.test(ch)) return msg('Pega el enlace de tu canal (https://t.me/micanal) o su nombre (@micanal).');
     if (!MV.tgReady) return msg('Telegram funciona en la app instalada.');
     var btn = document.getElementById('lbtg-go'); if (btn) btn.disabled = true;
     msg('Conectando con Telegram…');
@@ -203,6 +204,7 @@
   }
   Object.assign(MV.ACT, {
     lbTg: function () { TGK = 'manga'; tgForm(); },
+    lbFolderManga: function () { fdKind = 'manga'; folderForm(); },
     lbTgKind: function (k, el) { TGK = k; var p = el && el.parentNode; if (p) [].forEach.call(p.children, function (c) { c.classList.toggle('on', c === el); }); },
     lbTgGo: function () { tgGo(); }
   });
@@ -252,7 +254,7 @@
       '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Enlaces de las carpetas (uno por línea, se publican uno tras otro)</label><textarea class="in f" id="lbfd-url" rows="3" style="height:auto;min-height:84px;resize:vertical" placeholder="Drive, MEGA, MediaFire o archive.org/details/…  (varios: uno por línea)"></textarea>' +
       '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Categoría (opcional: si la dejas vacía se usa el nombre de cada subcarpeta)</label><input class="in f" id="lbfd-cat" placeholder="Ej: Clásicos de dominio público">' +
       '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Créditos y licencia</label><input class="in f" id="lbfd-cred" value="Dominio público">' +
-      '<div class="chips" style="margin-top:10px">' + Object.keys(KIND).map(function (k) { return '<button class="chip f' + (k === 'libro' ? ' on' : '') + '" data-act="lbFdKind" data-arg="' + k + '">' + KIND[k] + '</button>'; }).join('') + '</div>' +
+      '<div class="chips" style="margin-top:10px">' + Object.keys(KIND).map(function (k) { return '<button class="chip f' + (k === fdKind ? ' on' : '') + '" data-act="lbFdKind" data-arg="' + k + '">' + KIND[k] + '</button>'; }).join('') + '</div>' +
       '<p id="lbfd-msg" class="muted" style="min-height:22px;margin:12px 0 0"></p>' +
       '<div class="btns"><button class="btn f" data-act="lbFdGo" id="lbfd-go">Buscar libros y publicar</button><button class="btn ghost f" data-act="lbFdBg" id="lbfd-bg" hidden>Seguir en segundo plano</button><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
   }

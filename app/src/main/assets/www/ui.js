@@ -6256,7 +6256,7 @@
     var hid = bookHidden(), packs = packStore(), packed = packBooks();
     return (S.books || []).filter(function (b) { return !(b.kind === 'pack' && packs[b.key]); }).concat(mine, packed).filter(function (b) { return !hid[b.key]; }).filter(function (b) { var a = BOOK_ADULT.test((b.group || '') + ' ' + b.name); return !a && (!kids || b.kind === 'comic' || b.kind === 'manga'); });
   }
-  var BOOK_KINDS = { manga: 'Manga', comic: 'Cómic', libro: 'Libro', revista: 'Revista', pack: 'Colección' };
+  var BOOK_KINDS = { manga: 'Manga', manhwa: 'Manhwa', comic: 'Cómic', libro: 'Libro', revista: 'Revista', pack: 'Colección' };
   function bookCard(b) {
     var prog = MV.readProgress ? MV.readProgress(b.key) : null, pct = prog && prog.pct != null ? Math.round(prog.pct * 100) : prog && prog.total ? Math.round(((b.fmt === 'epub' ? prog.chap : prog.page) + 1) / prog.total * 100) : 0;
     MV.reg[b.key] = b;
@@ -6269,7 +6269,9 @@
   VIEWS.mangas = function () { BOOKMODE = 'manga'; if (BOOKF !== 'all' && !MANGA_K[BOOKF]) BOOKF = 'all'; return VIEWS.books(true); };
   VIEWS.books = function (fromMangas) {
     if (fromMangas !== true) { BOOKMODE = 'libros'; if (MANGA_K[BOOKF]) BOOKF = 'all'; }
-    var all = visibleBooks().filter(function (b) { var m = !!MANGA_K[b.kind]; return BOOKMODE === 'manga' ? m : !m; }), counts = {};
+    // Manga también si la categoría o la colección lo dice (lo publicado antes como «Libro»)
+    var isM = function (b) { return !!MANGA_K[b.kind] || (b.kind !== 'pack' && /\b(manga|manhwa|manhua|webtoon|c[oó]mics?)\b/i.test((b.group || '') + ' ' + (b.cat || '') + ' ' + (b.category || ''))); };
+    var all = visibleBooks().filter(function (b) { var m = isM(b); return BOOKMODE === 'manga' ? m : !m; }).map(function (b) { return BOOKMODE === 'manga' && !MANGA_K[b.kind] ? Object.assign(b, { kind: /manhwa|webtoon/i.test((b.group || '') + ' ' + (b.cat || '')) ? 'manhwa' : 'manga' }) : b; }), counts = {};
     all.forEach(function (b) { counts[b.kind] = (counts[b.kind] || 0) + 1; });
     var q = MV.norm ? MV.norm(BOOKQ) : BOOKQ.toLowerCase();
     var groups = {}; all.forEach(function (b) { if (BOOKF === 'all' || b.kind === BOOKF) groups[b.group || ''] = (groups[b.group || ''] || 0) + 1; });
@@ -6286,7 +6288,7 @@
     // Categorías: las de tus listas/páginas; si todo viene de una sola, los géneros de los libros
     var gens = {}; if (gnames.length <= 1) all.forEach(function (b) { if (BOOKF === 'all' || b.kind === BOOKF) bookGenres(b).forEach(function (g) { gens[g] = (gens[g] || 0) + 1; }); });
     var gennames = Object.keys(gens).filter(function (g) { return gens[g] >= 2; }).sort(function (a, b) { return gens[b] - gens[a]; }).slice(0, 30);
-    var html = top(BOOKMODE === 'manga' ? 'Mangas' : 'Lectura', (BOOKMODE === 'manga' && MV.acct.isAdmin && MV.acct.isAdmin() ? '<button class="pill f" data-act="lbTg">' + IC.send + 'Desde Telegram</button>' : '') + '<button class="pill f" data-act="lbGo">' + IC.book + 'MiVibra eBook Store</button><button class="pill f" data-act="bookAdd">' + IC.plus + 'Agregar libros</button>') +
+    var html = top(BOOKMODE === 'manga' ? 'Mangas' : 'Lectura', BOOKMODE === 'manga' ? ((MV.acct.isAdmin && MV.acct.isAdmin()) ? '<button class="pill f" data-act="lbTg">' + IC.send + 'Desde Telegram</button><button class="pill f" data-act="lbFolderManga">' + IC.plus + 'Publicar carpeta</button>' : '') : '<button class="pill f" data-act="lbGo">' + IC.book + 'MiVibra eBook Store</button><button class="pill f" data-act="bookAdd">' + IC.plus + 'Agregar libros</button>') +
       (all.length ? '<div class="booksearch"><input class="in f" id="bookQ" placeholder="' + (webs.length ? 'Buscar libro (también en tus páginas)…' : 'Buscar título o autor…') + '" value="' + esc(BOOKQ) + '" autocomplete="off" enterkeyhint="search"></div>' +
         '<div class="chips scrollx">' + tabs.map(function (t) { return '<button class="chip f' + (BOOKF === t[0] ? ' on' : '') + '" data-act="bookTab" data-arg="' + t[0] + '">' + t[1] + ' <small>' + (t[2] || 0) + '</small></button>'; }).join('') + '</div>' +
         (gnames.length > 1 ? '<div class="chips scrollx"><button class="chip f' + (!BOOKG ? ' on' : '') + '" data-act="bookGroup" data-arg="">Todas las categorías</button>' + gnames.slice(0, 80).map(function (g) { return '<button class="chip f' + (BOOKG === g ? ' on' : '') + '" data-act="bookGroup" data-arg="' + esc(g) + '">' + esc(g.replace(/^[^·]+·\s*/, '') || g) + ' <small>' + groups[g] + '</small></button>'; }).join('') + '</div>'

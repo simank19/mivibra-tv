@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var MV = window.MV, D = window.MVD, IC = D.ICON, esc = MV.esc;
-  var KINDS = { manga: 'Manga', comic: 'Cómic', libro: 'Libro', revista: 'Revista' };
+  var KINDS = { manga: 'Manga', manhwa: 'Manhwa', comic: 'Cómic', libro: 'Libro', revista: 'Revista' };
   var POOL = 13;   // libros dibujados a cada lado del centro
   var sh = null;   // estado del estante montado
 
