@@ -2654,7 +2654,7 @@
     return MV.idbGet(ck).then(function (c) {
       // Fichas guardadas antes de saber la edad se vuelven a pedir en perfiles infantiles
       // Fichas guardadas sin fecha de estreno (versiones anteriores) se vuelven a pedir una vez
-      var fresh = c && c.ts > Date.now() - 14 * 86400e3 && !(MV.isKids() && c.data && c.data.age === undefined) && !(c.data && c.data.source === 'TMDB' && (c.data.date === undefined || c.data.people === undefined || !c.data.tr));
+      var fresh = c && c.ts > Date.now() - 14 * 86400e3 && !(MV.isKids() && c.data && c.data.age === undefined) && !(c.data && c.data.source === 'TMDB' && (c.data.date === undefined || c.data.people === undefined || c.data.logo === undefined || !c.data.tr));
       if (fresh && item.ltid && c.data && c.data.tmdbId && c.data.tmdbId !== item.ltid) fresh = false;
       if (fresh) { if (c.data) { MV.learnGenres(item, c.data.genres, c.data.age, c.data.year, c.data.date); if (c.data.tmdbId) MV.learnTid(item, c.data.kind + ':' + c.data.tmdbId); } return c.data; }
       var title = MV.cleanTitle(item.name);
@@ -2737,6 +2737,8 @@
           seasons: kind === 'tv' ? (d.seasons || []).filter(function (x) { return x.season_number > 0; }).map(function (x) { return { n: x.season_number, eps: x.episode_count || 0, name: x.name || '' }; }) : [],
           poster: d.poster_path ? IMG + 'w500' + d.poster_path : (d.images && d.images.posters && d.images.posters[0] ? IMG + 'w500' + d.images.posters[0].file_path : (r.poster_path ? IMG + 'w500' + r.poster_path : '')),
           backdrop: d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : '',
+          // Logo del título (como en las plataformas): primero en español, luego en inglés
+          logo: (function () { var ls = ((d.images && d.images.logos) || []).filter(function (l) { return !/\.svg$/i.test(l.file_path); }); var l = ls.filter(function (x) { return x.iso_639_1 === 'es'; })[0] || ls.filter(function (x) { return x.iso_639_1 === 'en'; })[0] || ls[0]; return l ? IMG + 'w500' + l.file_path : ''; })(),
           posters: ((d.images && d.images.posters) || []).slice(0, 12).map(function (p) { return IMG + 'w342' + p.file_path; })
         };
       });

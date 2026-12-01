@@ -327,6 +327,20 @@ class PlayerActivity : ComponentActivity() {
             })
         }
         view.findViewById<View>(R.id.mv_center_play)?.setOnClickListener { player?.play() }
+        // Arriba: atrás y candado (el candado no hace falta en TV)
+        view.findViewById<View>(R.id.mv_back)?.setOnClickListener { finishWithResult() }
+        val isTv = packageManager.hasSystemFeature("android.software.leanback")
+        view.findViewById<View>(R.id.mv_lock)?.apply { if (isTv) visibility = View.GONE else setOnClickListener { setLocked(true) } }
+        view.findViewById<View>(R.id.mv_rotate)?.apply {
+            if (isTv) visibility = View.GONE
+            else setOnClickListener {
+                requestedOrientation = if (portrait()) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                view.showController()
+            }
+        }
+        view.findViewById<View>(R.id.mv_audio)?.setOnClickListener { showTracks() }
+        view.findViewById<View>(R.id.mv_aspect)?.setOnClickListener { cycleResize(); view.showController() }
+        ui.removeCallbacks(infoTick); ui.post(infoTick)
         // Favorito del canal o video actual
         view.findViewById<android.widget.ImageButton>(R.id.mv_fav)?.setOnClickListener { toggleFav() }
         // Silenciar / quitar silencio
@@ -374,11 +388,71 @@ class PlayerActivity : ComponentActivity() {
         })
     }
 
+    // ---------- Título, capítulo, calidad y a qué hora termina (abajo a la izquierda / derecha) ----------
+    private val infoTick = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+            try { updateInfo() } catch (_: Throwable) {}
+            ui.postDelayed(this, 1000)
+        }
+    }
+    private fun updateInfo() {
+        val o = current()
+        val title = view.findViewById<TextView>(R.id.mv_title) ?: return
+        val t = o.optString("title"); if (title.text.toString() != t) title.text = t
+        view.findViewById<TextView>(R.id.mv_sub)?.let { v ->
+            val st = o.optString("subtitle").takeIf { it.isNotBlank() && it != t } ?: ""
+            if (v.text.toString() != st) v.text = st
+            v.visibility = if (st.isBlank()) View.GONE else View.VISIBLE
+        }
+        val p = player ?: return
+        view.findViewById<TextView>(R.id.mv_meta)?.let { v ->
+            val h = p.videoFormat?.height ?: 0
+            val q = when { h >= 2000 -> "4K"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; h >= 460 -> "480p"; h > 0 -> h.toString() + "p"; else -> "" }
+            val m = listOf(q, if (live) "En vivo" else "").filter { it.isNotBlank() }.joinToString(" · ")
+            if (v.text.toString() != m) v.text = m
+            v.visibility = if (m.isBlank()) View.GONE else View.VISIBLE
+        }
+        view.findViewById<TextView>(R.id.mv_ends)?.let { v ->
+            val d = p.duration
+            val txt = if (!live && d > 0 && d != androidx.media3.common.C.TIME_UNSET) {
+                val end = System.currentTimeMillis() + ((d - p.currentPosition) / p.playbackParameters.speed).toLong()
+                "  ·  termina " + java.text.SimpleDateFormat("h:mm a", java.util.Locale("es", "CO")).format(java.util.Date(end))
+            } else ""
+            if (v.text.toString() != txt) v.text = txt
+        }
+    }
+
+    // ---------- Candado: bloquea los toques (para que no se pause o adelante sin querer) ----------
+    private var locked = false
+    private var lockBtn: android.widget.ImageButton? = null
+    private fun setLocked(on: Boolean) {
+        locked = on
+        if (on) {
+            view.hideController(); view.useController = false
+            val b = lockBtn ?: android.widget.ImageButton(this).apply {
+                setImageResource(R.drawable.mv_ic_locked)
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0x99000000.toInt()) }
+                setPadding(dp(12), dp(12), dp(12), dp(12)); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Desbloquear"
+                setOnClickListener { setLocked(false) }
+                root.addView(this, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply { topMargin = dp(16); rightMargin = dp(16) })
+            }.also { lockBtn = it }
+            b.visibility = View.VISIBLE; b.alpha = 1f
+            ui.removeCallbacks(lockFade); ui.postDelayed(lockFade, 2500)
+            android.widget.Toast.makeText(this, "Pantalla bloqueada: toca el candado para desbloquear", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            lockBtn?.visibility = View.GONE
+            view.useController = true; view.showController()
+        }
+    }
+    private val lockFade = Runnable { lockBtn?.animate()?.alpha(0.25f)?.setDuration(400)?.start() }
+
     /** Botón grande al centro solo en pausa (como YouTube). */
     private fun updateCenterPlay() {
         val c = view.findViewById<View>(R.id.mv_center_play) ?: return
         val p = player
-        c.visibility = if (p != null && !p.isPlaying && p.playbackState == Player.STATE_READY) View.VISIBLE else View.GONE
+        c.visibility = View.GONE; if (p == null) return
     }
 
     // ---------- Siguiente episodio automático ----------
@@ -544,9 +618,9 @@ class PlayerActivity : ComponentActivity() {
         val wDp = resources.configuration.screenWidthDp
         val narrow = wDp < 600
         val size = dp(if (narrow) 38 else 44)
-        val hideNarrow = listOf(androidx.media3.ui.R.id.exo_rew, androidx.media3.ui.R.id.exo_ffwd, androidx.media3.ui.R.id.exo_prev, androidx.media3.ui.R.id.exo_subtitle, R.id.mv_channels)
-        listOf(androidx.media3.ui.R.id.exo_play_pause, androidx.media3.ui.R.id.exo_prev, androidx.media3.ui.R.id.exo_rew, androidx.media3.ui.R.id.exo_ffwd, androidx.media3.ui.R.id.exo_next,
-            androidx.media3.ui.R.id.exo_subtitle, androidx.media3.ui.R.id.exo_settings, R.id.mv_fav, R.id.mv_mute, R.id.mv_channels).forEach { id ->
+        val hideNarrow = listOf(androidx.media3.ui.R.id.exo_prev, R.id.mv_fav, R.id.mv_mute, R.id.mv_channels)
+        listOf(androidx.media3.ui.R.id.exo_prev, androidx.media3.ui.R.id.exo_next,
+            androidx.media3.ui.R.id.exo_subtitle, R.id.mv_audio, androidx.media3.ui.R.id.exo_settings, R.id.mv_fav, R.id.mv_mute, R.id.mv_channels, R.id.mv_aspect, R.id.mv_rotate).forEach { id ->
             val v = view.findViewById<View>(id) ?: return@forEach
             v.layoutParams = v.layoutParams.apply { width = size; height = size }
             v.setPadding(dp(if (narrow) 8 else 10), dp(if (narrow) 8 else 10), dp(if (narrow) 8 else 10), dp(if (narrow) 8 else 10))
@@ -736,6 +810,7 @@ class PlayerActivity : ComponentActivity() {
             .setBackBuffer(0, false)
             .build()
         val p = ExoPlayer.Builder(this, renderers)
+            .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 androidx.media3.datasource.DefaultDataSource.Factory(this, http),
                 // Así más archivos se pueden adelantar (los que no traen índice): sin esto, al adelantar volvían al inicio

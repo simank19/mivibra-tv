@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Controles del reproductor estilo YouTube: barra de progreso y botones abajo, sombra suave solo abajo.
-     Reemplaza el diseño de Media3 (mismos ids para que funcione igual). -->
+<!-- Controles del reproductor (estilo cine): flecha atrás y candado arriba, −10 / pausa grande / +10 al centro,
+     título y capítulo abajo a la izquierda, tiempo y "termina a las" a la derecha, barra de progreso y
+     una píldora de botones abajo al centro. Mismos ids de Media3 para que funcione igual. -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android">
 
   <View android:id="@id/exo_controls_background"
@@ -8,99 +9,162 @@
       android:layout_height="0dp"
       android:background="@drawable/mv_ctl_gradient" />
 
-  <!-- Botón grande al centro: solo se ve en pausa -->
+  <!-- Arriba: atrás y candado -->
+  <FrameLayout android:id="@+id/mv_top"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_gravity="top"
+      android:paddingLeft="10dp"
+      android:paddingRight="10dp"
+      android:paddingTop="8dp"
+      android:layoutDirection="ltr">
+    <ImageButton android:id="@+id/mv_back" style="@style/MvCtl"
+        android:layout_gravity="start|center_vertical"
+        android:src="@drawable/mv_ic_back"
+        android:contentDescription="Atrás" />
+    <ImageButton android:id="@+id/mv_lock" style="@style/MvCtl"
+        android:layout_gravity="end|center_vertical"
+        android:src="@drawable/mv_ic_lock"
+        android:contentDescription="Bloquear la pantalla" />
+  </FrameLayout>
+
+  <!-- Centro: −10 s, pausa/reproducir grande y +10 s -->
   <LinearLayout android:id="@id/exo_center_controls"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
       android:layout_gravity="center"
       android:gravity="center"
+      android:orientation="horizontal"
       android:layoutDirection="ltr">
-    <ImageButton android:id="@+id/mv_center_play"
-        android:layout_width="76dp"
-        android:layout_height="76dp"
-        android:background="@drawable/mv_center_bg"
-        android:src="@drawable/exo_icon_play"
+    <ImageButton android:id="@id/exo_rew" style="@style/MvCtl"
+        android:layout_width="56dp" android:layout_height="56dp"
+        android:padding="12dp"
+        android:src="@drawable/mv_ic_replay10"
+        android:contentDescription="Atrás 10 segundos" />
+    <ImageButton android:id="@id/exo_play_pause"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_marginLeft="40dp"
+        android:layout_marginRight="40dp"
         android:padding="20dp"
         android:scaleType="fitCenter"
-        android:focusable="false"
+        android:background="@drawable/mv_play_bg"
+        android:tint="#FF111111"
+        android:src="@drawable/exo_icon_play"
+        android:contentDescription="@string/exo_controls_play_description" />
+    <ImageButton android:id="@id/exo_ffwd" style="@style/MvCtl"
+        android:layout_width="56dp" android:layout_height="56dp"
+        android:padding="12dp"
+        android:src="@drawable/mv_ic_forward10"
+        android:contentDescription="Adelantar 10 segundos" />
+    <ImageButton android:id="@+id/mv_center_play"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         android:visibility="gone"
+        android:focusable="false"
         android:contentDescription="@string/exo_controls_play_description" />
   </LinearLayout>
 
-  <FrameLayout android:id="@id/exo_bottom_bar"
+  <!-- Abajo a la izquierda: título, capítulo y calidad · Abajo a la derecha: tiempo y a qué hora termina -->
+  <FrameLayout android:id="@+id/mv_info"
       android:layout_width="match_parent"
-      android:layout_height="@dimen/exo_styled_bottom_bar_height"
+      android:layout_height="wrap_content"
       android:layout_gravity="bottom"
-      android:paddingLeft="12dp"
-      android:paddingRight="12dp"
-      android:background="@android:color/transparent"
+      android:layout_marginBottom="92dp"
+      android:paddingLeft="20dp"
+      android:paddingRight="20dp"
       android:layoutDirection="ltr">
-
-    <LinearLayout android:id="@+id/mv_left"
+    <LinearLayout
         android:layout_width="wrap_content"
-        android:layout_height="match_parent"
-        android:layout_gravity="start|center_vertical"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-      <ImageButton android:id="@id/exo_play_pause" style="@style/MvCtl"
-          android:src="@drawable/exo_icon_play"
-          android:contentDescription="@string/exo_controls_play_description" />
-      <ImageButton android:id="@id/exo_prev" style="@style/MvCtl"
-          android:src="@drawable/exo_styled_controls_previous"
-          android:contentDescription="@string/exo_controls_previous_description" />
-      <ImageButton android:id="@id/exo_rew" style="@style/MvCtl"
-          android:src="@drawable/exo_styled_controls_rewind"
-          android:contentDescription="@string/exo_controls_rewind_description" />
-      <ImageButton android:id="@id/exo_ffwd" style="@style/MvCtl"
-          android:src="@drawable/exo_styled_controls_fastforward"
-          android:contentDescription="@string/exo_controls_fastforward_description" />
-      <ImageButton android:id="@id/exo_next" style="@style/MvCtl"
-          android:src="@drawable/exo_styled_controls_next"
-          android:contentDescription="@string/exo_controls_next_description" />
-      <LinearLayout android:id="@id/exo_time"
-          android:layout_width="wrap_content"
-          android:layout_height="wrap_content"
-          android:layout_marginLeft="10dp"
-          android:orientation="horizontal"
-          android:layoutDirection="ltr">
-        <TextView android:id="@id/exo_position" style="@style/MvTime" />
-        <TextView style="@style/MvTime" android:text="  /  " android:textColor="#B3FFFFFF" />
-        <TextView android:id="@id/exo_duration" style="@style/MvTime" android:textColor="#B3FFFFFF" />
-      </LinearLayout>
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|bottom"
+        android:layout_marginRight="200dp"
+        android:orientation="vertical">
+      <TextView android:id="@+id/mv_title"
+          android:layout_width="wrap_content" android:layout_height="wrap_content"
+          android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold"
+          android:maxLines="1" android:ellipsize="end"
+          android:shadowColor="#99000000" android:shadowRadius="6" />
+      <TextView android:id="@+id/mv_sub"
+          android:layout_width="wrap_content" android:layout_height="wrap_content"
+          android:layout_marginTop="4dp"
+          android:textColor="#E6FFFFFF" android:textSize="15sp"
+          android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
+      <TextView android:id="@+id/mv_meta"
+          android:layout_width="wrap_content" android:layout_height="wrap_content"
+          android:layout_marginTop="4dp"
+          android:textColor="#B3FFFFFF" android:textSize="13sp"
+          android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
     </LinearLayout>
-
-    <LinearLayout android:id="@id/exo_basic_controls"
+    <LinearLayout android:id="@id/exo_time"
         android:layout_width="wrap_content"
-        android:layout_height="match_parent"
-        android:layout_gravity="end|center_vertical"
-        android:gravity="center_vertical"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end|bottom"
         android:orientation="horizontal"
         android:layoutDirection="ltr">
+      <TextView android:id="@id/exo_position" style="@style/MvTime" />
+      <TextView style="@style/MvTime" android:text="  /  " android:textColor="#B3FFFFFF" />
+      <TextView android:id="@id/exo_duration" style="@style/MvTime" android:textColor="#B3FFFFFF" />
+      <TextView android:id="@+id/mv_ends" style="@style/MvTime" android:text="" android:textStyle="normal" android:textColor="#B3FFFFFF" />
+    </LinearLayout>
+  </FrameLayout>
+
+  <!-- Barra de progreso a todo lo ancho -->
+  <co.mivibra.tv.MvTimeBar android:id="@id/exo_progress"
+      android:layout_width="match_parent"
+      android:layout_height="@dimen/exo_styled_progress_layout_height"
+      android:layout_gravity="bottom"
+      android:layout_marginLeft="14dp"
+      android:layout_marginRight="14dp"
+      android:layout_marginBottom="68dp" />
+
+  <!-- Píldora de botones abajo al centro -->
+  <FrameLayout android:id="@id/exo_bottom_bar"
+      android:layout_width="match_parent"
+      android:layout_height="64dp"
+      android:layout_gravity="bottom"
+      android:background="@android:color/transparent"
+      android:layoutDirection="ltr">
+    <LinearLayout android:id="@+id/mv_left"
+        android:layout_width="wrap_content"
+        android:layout_height="52dp"
+        android:layout_gravity="center_horizontal|top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:background="@drawable/mv_pill_bg">
+      <ImageButton android:id="@id/exo_subtitle" style="@style/MvCtl"
+          android:src="@drawable/exo_styled_controls_subtitle_off"
+          android:contentDescription="@string/exo_controls_cc_disabled_description" />
+      <ImageButton android:id="@+id/mv_audio" style="@style/MvCtl"
+          android:src="@drawable/mv_ic_audio"
+          android:contentDescription="Audio" />
+      <ImageButton android:id="@id/exo_settings" style="@style/MvCtl"
+          android:src="@drawable/mv_ic_tune"
+          android:contentDescription="@string/exo_controls_settings_description" />
       <ImageButton android:id="@+id/mv_channels" style="@style/MvCtl"
           android:src="@drawable/mv_ic_list"
           android:visibility="gone"
           android:contentDescription="Lista de canales" />
+      <ImageButton android:id="@id/exo_prev" style="@style/MvCtl"
+          android:src="@drawable/exo_styled_controls_previous"
+          android:contentDescription="@string/exo_controls_previous_description" />
+      <ImageButton android:id="@id/exo_next" style="@style/MvCtl"
+          android:src="@drawable/exo_styled_controls_next"
+          android:contentDescription="@string/exo_controls_next_description" />
       <ImageButton android:id="@+id/mv_fav" style="@style/MvCtl"
           android:src="@drawable/mv_ic_star"
           android:contentDescription="Agregar a favoritos" />
       <ImageButton android:id="@+id/mv_mute" style="@style/MvCtl"
           android:src="@drawable/mv_vol_on"
           android:contentDescription="Silenciar" />
-      <ImageButton android:id="@id/exo_subtitle" style="@style/MvCtl"
-          android:src="@drawable/exo_styled_controls_subtitle_off"
-          android:contentDescription="@string/exo_controls_cc_disabled_description" />
-      <ImageButton android:id="@id/exo_settings" style="@style/MvCtl"
-          android:src="@drawable/exo_styled_controls_settings"
-          android:contentDescription="@string/exo_controls_settings_description" />
+      <ImageButton android:id="@+id/mv_aspect" style="@style/MvCtl"
+          android:src="@drawable/mv_ic_aspect"
+          android:contentDescription="Ajustar la imagen" />
+      <ImageButton android:id="@+id/mv_rotate" style="@style/MvCtl"
+          android:src="@drawable/mv_ic_rotate"
+          android:contentDescription="Girar la pantalla" />
     </LinearLayout>
   </FrameLayout>
-
-  <!-- Barra propia: lo visto grueso y lo que falta delgado (MvTimeBar) -->
-  <co.mivibra.tv.MvTimeBar android:id="@id/exo_progress"
-      android:layout_width="match_parent"
-      android:layout_height="@dimen/exo_styled_progress_layout_height"
-      android:layout_gravity="bottom"
-      android:layout_marginLeft="10dp"
-      android:layout_marginRight="10dp"
-      android:layout_marginBottom="@dimen/exo_styled_progress_margin_bottom" />
 </merge>

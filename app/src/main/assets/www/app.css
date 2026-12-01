@@ -1664,32 +1664,54 @@ html.tv .grid.ch > .card { contain-intrinsic-size: auto 150px; }
 .card .scorebadge i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: pulse 1.4s ease-in-out infinite; }
 html.lite .card .scorebadge i { animation: none; }
 
-/* ---------- Spotlight del Inicio: un título grande destacado ---------- */
-.spot { position: relative; height: 340px; border-radius: 26px; overflow: hidden; margin: 4px 0 22px; background: #15161a; border: 1px solid var(--line); }
-.spot-s { position: absolute; inset: 0; display: flex; align-items: center; gap: 28px; padding: 30px 34px; opacity: 0; visibility: hidden; transition: opacity .6s ease, visibility .6s; }
+/* ---------- Spotlight del Inicio: tarjeta deslizable con la carátula completa arriba a la izquierda ---------- */
+.spot { position: relative; height: 360px; border-radius: 26px; overflow: hidden; margin: 4px 0 22px; background: #121317; border: 1px solid var(--line); touch-action: pan-y; }
+.spot-s { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .6s ease, visibility .6s; }
 .spot-s.on { opacity: 1; visibility: visible; }
-.spot-bg { position: absolute; inset: 0; z-index: 0; }
-.spot-bg img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.15); filter: blur(22px) saturate(1.2); opacity: .55; }
-.spot-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(12,13,15,.96) 0%, rgba(12,13,15,.82) 45%, rgba(12,13,15,.35) 100%), linear-gradient(0deg, rgba(12,13,15,.85), transparent 45%); }
-.spot-in { position: relative; z-index: 1; flex: 1; min-width: 0; max-width: 640px; }
-.spot-k { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--accent); color: var(--accent-ink, #fff); font: 700 11px var(--ui); letter-spacing: .08em; text-transform: uppercase; }
-.spot-in h2 { margin: 12px 0 6px; font: 800 clamp(24px, 3.4vw, 40px)/1.05 var(--ui); color: #fff; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.spot-m { display: block; color: rgba(255,255,255,.75); font: 600 14px var(--ui); margin-bottom: 10px; }
-.spot-in p { margin: 0 0 16px; color: rgba(255,255,255,.82); font-size: 14px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.spot-b { display: flex; gap: 10px; flex-wrap: wrap; }
-.spot-p { position: relative; z-index: 1; height: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 16px; box-shadow: 0 18px 40px rgba(0,0,0,.5); flex: none; }
-.spot-d { position: absolute; z-index: 2; right: 20px; bottom: 16px; display: flex; gap: 6px; }
-.spot-dot { width: 9px; height: 9px; padding: 0; border-radius: 99px; border: 0; background: rgba(255,255,255,.35); transition: width .3s; }
-.spot-dot.on { width: 26px; background: #fff; }
+/* Fondo: la imagen panorámica de TMDB si existe; si no, un degradado del color del título (nunca la carátula estirada) */
+.spot-bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 15% 0%, hsl(from var(--h, #444) h s l / .55), transparent 65%), linear-gradient(135deg, #1b1d22, #0e0f12); }
+@supports not (color: hsl(from red h s l)) { .spot-bg { background: radial-gradient(ellipse at 15% 0%, var(--h, #444), transparent 65%), linear-gradient(135deg, #1b1d22, #0e0f12); } .spot-bg:not(.bd)::before { content: ""; position: absolute; inset: 0; background: rgba(14,15,18,.55); } }
+.spot-bg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; opacity: .55; }
+.spot-bg.bd::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(14,15,18,.95) 0%, rgba(14,15,18,.7) 45%, rgba(14,15,18,.25) 100%), linear-gradient(0deg, rgba(14,15,18,.9), transparent 55%); }
+.spot-in { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: row-reverse; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 26px 30px 44px; }
+.spot-p { width: 172px; aspect-ratio: 2/3; object-fit: cover; border-radius: 14px; box-shadow: 0 16px 36px rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.12); flex: none; }
+.spot-tx { min-width: 0; flex: 1; max-width: 640px; padding-top: 4px; }
+.spot-logo { display: block; max-width: min(380px, 90%); max-height: 96px; object-fit: contain; object-position: left center; margin-bottom: 12px; filter: drop-shadow(0 3px 10px rgba(0,0,0,.6)); }
+.spot-tx h2 { margin: 0 0 8px; font: 800 clamp(24px, 3vw, 38px)/1.08 var(--ui); color: #fff; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.spot-m { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: rgba(255,255,255,.8); font: 600 13px var(--ui); margin-bottom: 10px; }
+.spot-m .st { color: #FFB020; }
+.spot-m .bdg { padding: 1px 8px; border: 1px solid rgba(255,255,255,.5); border-radius: 6px; font-size: 12px; }
+.spot-tx p { margin: 0 0 16px; color: rgba(255,255,255,.8); font-size: 14px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.spot-b { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sb-play { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: #fff; color: #111; font: 700 15px var(--ui); cursor: pointer; }
+.sb-play svg { width: 18px; height: 18px; fill: #111; stroke: #111; }
+.sb-pair { display: inline-flex; background: rgba(255,255,255,.12); border-radius: 999px; padding: 3px; }
+.sb-ic { width: 38px; height: 38px; border: 0; border-radius: 50%; background: transparent; color: #fff; font: 700 17px var(--ui); cursor: pointer; }
+.sb-play:focus-visible, .sb-play.kf { box-shadow: 0 0 0 3px var(--accent); }
+.sb-ic:focus-visible, .sb-ic.kf { background: var(--accent); }
+.spot-d { position: absolute; z-index: 2; left: 30px; bottom: 16px; display: flex; gap: 6px; }
+.spot-dot { width: 7px; height: 7px; padding: 0; border-radius: 99px; border: 0; background: rgba(255,255,255,.35); transition: width .3s; }
+.spot-dot.on { width: 22px; background: #fff; }
 .spot-dot:focus-visible, .spot-dot.kf { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 640px) {
-  .spot { height: 300px; border-radius: 22px; }
-  .spot-s { padding: 22px 20px; align-items: flex-end; }
-  .spot-p { display: none; }
-  .spot-bg img { filter: none; transform: none; opacity: .7; }
-  .spot-bg::after { background: linear-gradient(0deg, rgba(12,13,15,.97) 10%, rgba(12,13,15,.55) 60%, rgba(12,13,15,.2)); }
+  /* Celular: carátula completa arriba a la izquierda, título y datos a su lado; sinopsis y botones debajo */
+  .spot { height: 400px; border-radius: 22px; }
+  .spot-in { display: grid; grid-template-columns: 1fr 112px; grid-template-rows: auto 1fr; column-gap: 14px; padding: 16px 16px 36px; align-content: start; }
+  .spot-p { width: 112px; grid-column: 2; grid-row: 1 / span 2; }
+  .spot-tx { display: contents; }
+  .spot-tx > .spot-logo, .spot-tx > h2, .spot-tx > .spot-m { grid-column: 1; }
+  .spot-tx > .spot-logo { grid-row: 1; max-height: 70px; align-self: start; margin: 6px 0 8px; }
+  .spot-tx > h2 { grid-row: 1; font-size: 24px; align-self: start; margin: 4px 0 8px; -webkit-line-clamp: 3; }
+  .spot-tx > .spot-m { grid-row: 2; align-self: start; font-size: 12px; }
+  .spot-tx > p, .spot-tx > .spot-b { grid-column: 1 / -1; }
+  .spot-tx > p { margin: 14px 0 14px; -webkit-line-clamp: 3; font-size: 13px; }
+  .sb-play { height: 42px; padding: 0 20px; font-size: 14px; }
+  .spot-d { left: 50%; transform: translateX(-50%); bottom: 14px; }
 }
-html.tv .spot-bg img, html.lite .spot-bg img { filter: none; transform: none; opacity: .3; }
 html.tv .spot-s, html.lite .spot-s { transition: none; }
 .expf .chips { margin-bottom: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .expf .chips::-webkit-scrollbar { display: none; }
+
+/* Títulos de fila con una barra de color al lado (estilo plataformas) */
+.row > h3 { display: flex; align-items: baseline; gap: 10px; }
+.row > h3::before { content: ""; align-self: center; flex: none; width: 4px; height: 1.05em; border-radius: 3px; background: var(--accent); }

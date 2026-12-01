@@ -324,7 +324,9 @@
     var scr = it.type === 'live' && MV.scoreFor ? MV.scoreFor(it) : null;
     if (it.type === 'live') { var nn = MV.nowNext(it); sub = nn.now ? nn.now.t : (it.group || ''); }
     else sub = [it.year, it.type === 'series' ? 'Serie' : '', it.type === 'tmdb' ? it.group : catOf(it)].filter(Boolean).join(' · ');
-    var prog = MV.progressOf(it.key), tag = it.type === 'tmdb' ? (it.have ? 'EN TUS LISTAS' : '') : it.platform ? D.platformName(it.platform).toUpperCase() : it.kdrama ? 'K-DRAMA' : it.novela ? 'NOVELA' : it.anime ? 'ANIME' : it.ia ? 'CLÁSICO' : '';
+    var prog = MV.progressOf(it.key);
+    if (prog && it.type !== 'live' && prog.dur > prog.pos) { var lm = Math.max(1, Math.round((prog.dur - prog.pos) / 60)); sub = (lm >= 60 ? Math.floor(lm / 60) + ' h ' + (lm % 60) + ' min' : lm + ' min') + ' restantes' + (sub ? ' · ' + sub : ''); }
+    var tag = it.type === 'tmdb' ? (it.have ? 'EN TUS LISTAS' : '') : it.platform ? D.platformName(it.platform).toUpperCase() : it.kdrama ? 'K-DRAMA' : it.novela ? 'NOVELA' : it.anime ? 'ANIME' : it.ia ? 'CLÁSICO' : '';
     return '<button class="card ' + kind + (it.adult ? ' adult' : '') + ' f" style="--h:' + MV.hue(it.name) + ';animation-delay:' + Math.min(i || 0, 12) * 0.04 + 's" data-act="open" data-key="' + esc(it.key) + '" data-fid="c-' + MV.hash(it.key) + '">' +
       '<div class="th">' + thumbInner(it) + (it.num ? '<span class="num">' + esc(it.num) + '</span>' : '') + (scr ? '<span class="scorebadge' + (scr.live ? ' on' : '') + '">' + (scr.live ? '<i></i>' : '') + esc(scr.txt) + (scr.when ? ' · ' + esc(scr.when) : '') + '</span>' : tag ? '<span class="tag">' + tag + '</span>' : '') + '<div class="shine"></div></div>' +
       '<div class="meta"><b>' + esc(it.name) + '</b><span>' + esc(sub) + '</span>' + (prog ? '<div class="prog"><i style="width:' + Math.round(prog.pos / prog.dur * 100) + '%"></i></div>' : '') + '</div></button>';
@@ -781,17 +783,36 @@
     pool = pool.slice(off).concat(pool.slice(0, off));
     return pool.filter(good).slice(0, 6);
   }
-  function spotSlide(it, on) {
-    var img = MV.poster(it) || '', meta = [itemYear(it), it.type === 'series' ? 'Serie' : 'Película', catOf(it), it.platform ? D.platformName(it.platform) : ''].filter(Boolean).join(' · ');
-    var prog = MV.progressOf(it.key);
-    return '<div class="spot-s' + (on ? ' on' : '') + '">' +
-      '<div class="spot-bg"><img src="' + esc(img) + '" alt="" loading="lazy" decoding="async"></div>' +
-      '<div class="spot-in"><span class="spot-k">Destacado</span><h2>' + esc(MV.cleanTitle ? MV.cleanTitle(it.name) || it.name : it.name) + '</h2>' +
-      '<span class="spot-m">' + esc(meta) + '</span>' + (it.plot ? '<p>' + esc(it.plot) + '</p>' : '') +
-      '<div class="spot-b">' + (it.type === 'series' ? '<button class="btn f" data-act="open" data-key="' + esc(it.key) + '">' + IC.play + 'Ver episodios</button>' :
-        prog ? '<button class="btn f" data-act="resume" data-key="' + esc(it.key) + '">' + IC.play + 'Continuar</button>' : '<button class="btn f" data-act="play" data-key="' + esc(it.key) + '">' + IC.play + 'Reproducir</button>') +
-      '<button class="btn ghost f" data-act="open" data-key="' + esc(it.key) + '">Más info</button></div></div>' +
-      '<img class="spot-p" src="' + esc(img) + '" alt="" loading="lazy" decoding="async"></div>';
+  function spotSlide(it, on, i) {
+    var img = it._bd || '', poster = MV.poster(it) || '';
+    var isS = it.type === 'series', prog = MV.progressOf(it.key), saved = MV.savedList ? MV.savedList().some(function (x) { return x.key === it.key; }) : false;
+    var name = MV.cleanTitle ? MV.cleanTitle(it.name) || it.name : it.name;
+    return '<div class="spot-s' + (on ? ' on' : '') + '" data-i="' + i + '">' +
+      '<div class="spot-bg' + (img ? ' bd' : '') + '" style="--h:' + MV.hue(it.name) + '">' + (img ? '<img src="' + esc(img) + '" alt="" decoding="async">' : '') + '</div>' +
+      '<div class="spot-in">' + (poster ? '<img class="spot-p" src="' + esc(poster) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
+      '<div class="spot-tx">' + (it._logo ? '<img class="spot-logo" src="' + esc(it._logo) + '" alt="' + esc(name) + '" onerror="this.outerHTML=\'<h2>' + esc(name).replace(/'/g, '') + '</h2>\'">' : '<h2>' + esc(name) + '</h2>') +
+      '<div class="spot-m">' + (it._rating ? '<span class="st">★ ' + esc(it._rating) + '</span>' : '') + (itemYear(it) ? '<span>' + esc(itemYear(it)) + '</span>' : '') + '<span class="bdg">' + (isS ? 'Serie' : 'Película') + '</span>' + (catOf(it) ? '<span>' + esc(catOf(it)) + '</span>' : '') + '</div>' +
+      ((it._plot || it.plot) ? '<p>' + esc(it._plot || it.plot) + '</p>' : '') +
+      '<div class="spot-b">' + (isS ? '<button class="sb-play f" data-act="open" data-key="' + esc(it.key) + '">' + IC.play + 'Ver episodios</button>' :
+        prog ? '<button class="sb-play f" data-act="resume" data-key="' + esc(it.key) + '">' + IC.play + 'Continuar</button>' : '<button class="sb-play f" data-act="play" data-key="' + esc(it.key) + '">' + IC.play + 'Reproducir</button>') +
+      '<span class="sb-pair"><button class="sb-ic f" data-act="saveLater" data-key="' + esc(it.key) + '" aria-label="' + (saved ? 'Quitar de Mi lista' : 'Agregar a Mi lista') + '">' + (saved ? '✓' : '+') + '</button>' +
+      '<button class="sb-ic f" data-act="open" data-key="' + esc(it.key) + '" aria-label="Más información">i</button></span></div></div></div></div>';
+  }
+  /** Fondo grande y logo del título desde TMDB (se piden una vez y quedan guardados) */
+  function spotEnrich(picks) {
+    if (!MV.meta) return;
+    picks.forEach(function (it, i) {
+      if (it._spotTried) return; it._spotTried = 1;
+      MV.meta(it).then(function (d) {
+        if (!d) return;
+        it._bd = d.backdrop || ''; it._logo = d.logo || ''; it._rating = d.rating && d.rating !== '0.0' ? d.rating : ''; it._plot = it.plot || d.overview || '';
+        var box = document.getElementById('spot'), sl = box && box.querySelector('.spot-s[data-i="' + i + '"]');
+        if (!sl || SPOT.picks[i] !== it) return;
+        var on = sl.classList.contains('on'), tmp = document.createElement('div');
+        if (sl.contains(document.activeElement)) return;   // no se cambia lo que estás mirando con el control
+        tmp.innerHTML = spotSlide(it, on, i); sl.parentNode.replaceChild(tmp.firstChild, sl);
+      }).catch(function () {});
+    });
   }
   function spotlight(movies, series) {
     if (P.spotOff || MV.isKids()) return '';
@@ -800,7 +821,8 @@
     picks.forEach(function (it) { MV.reg[it.key] = it; });
     if (SPOT.i >= picks.length) SPOT.i = 0;
     clearInterval(SPOT.t); SPOT.t = setInterval(spotNext, 9000);
-    return '<section class="spot" id="spot" aria-label="Destacado">' + picks.map(function (it, i) { return spotSlide(it, i === SPOT.i); }).join('') +
+    setTimeout(function () { spotEnrich(picks); }, 300);
+    return '<section class="spot" id="spot" aria-label="Destacado">' + picks.map(function (it, i) { return spotSlide(it, i === SPOT.i, i); }).join('') +
       '<div class="spot-d">' + picks.map(function (_, i) { return '<button class="spot-dot f' + (i === SPOT.i ? ' on' : '') + '" data-act="spotGo" data-arg="' + i + '" aria-label="Destacado ' + (i + 1) + '"></button>'; }).join('') + '</div></section>';
   }
   function spotNext(to) {
@@ -811,6 +833,18 @@
     for (var k = 0; k < ss.length; k++) { ss[k].classList.toggle('on', k === SPOT.i); if (ds[k]) ds[k].classList.toggle('on', k === SPOT.i); }
   }
   MV.spotGo = spotNext;
+  // Deslizar con el dedo a los lados para cambiar de destacado
+  (function () {
+    var x0 = 0, y0 = 0, t0 = 0;
+    document.addEventListener('touchstart', function (e) { var b = e.target.closest && e.target.closest('#spot'); if (!b) { t0 = 0; return; } var t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      if (!t0) return; var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; t0 = 0;
+      if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      var n = (SPOT.picks || []).length; if (!n) return;
+      spotNext((SPOT.i + (dx < 0 ? 1 : -1) + n) % n);
+      clearInterval(SPOT.t); SPOT.t = setInterval(spotNext, 9000);   // vuelve a contar desde que deslizaste
+    }, { passive: true });
+  })();
   function vidrioHome(html, live, movies, series, anime, kd, favs, saved, cont) {
     var PC = function (k, n) { return S.partial && S.partial[k] != null ? Math.max(n, S.partial[k]) : n; };
     var p = MV.profile(), ck = clockParts();
