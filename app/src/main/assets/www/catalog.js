@@ -74,6 +74,19 @@
   // Géneros aprendidos de las fichas (TMDB/Jikan), para clasificar mejor la próxima vez
   // Solo los géneros que dice TMDB/MyAnimeList (no los deducidos del nombre de la categoría)
   var GCACHE = MV.load('gcache2', {});
+  // Plataforma real de cada título según TMDB (dónde se ve en Colombia por suscripción): manda sobre la categoría de la lista
+  var PCACHE = MV.load('pcache1', {});
+  MV.provKnown = function (key) { return !!PCACHE[key]; };
+  MV.learnProv = function (item, provs) {
+    if (!item || !item.key || item.type === 'live' || !provs) return;
+    var id = '';
+    for (var i = 0; i < provs.length && !id; i++) id = D.platformOf(provs[i]);
+    if (PCACHE[item.key] === (id || '-')) return;
+    PCACHE[item.key] = id || '-';
+    if (id) item.platform = id;
+    var k = Object.keys(PCACHE); if (k.length > 30000) delete PCACHE[k[0]];
+    clearTimeout(MV._pcT); MV._pcT = setTimeout(function () { MV.save('pcache1', PCACHE); }, 3000);
+  };
   // Edad recomendada aprendida de TMDB (certificación) o MyAnimeList (rating): 0 = todo público, 7 = niños
   var AGES = MV.load('ages', {});
   var NOT_FOR_KIDS = ['terror', 'suspenso', 'crimen', 'belico'];
@@ -334,6 +347,7 @@
       o.genres = D.classifyGenres(gtxt);
       if (o.kids && o.genres.indexOf('infantil') < 0) o.genres.push('infantil');
       if (o.doc && o.genres.indexOf('documental') < 0) o.genres.push('documental');
+      if (o.type !== 'live' && PCACHE[o.key] && PCACHE[o.key] !== '-') o.platform = PCACHE[o.key];
       var learned = GCACHE[o.key];
       if (learned && o.type !== 'live') { o.genres = learned.slice(); o.tmdbG = true; }   // TMDB manda
       if (o.type !== 'live' && YEARS[o.key]) o.year = YEARS[o.key];
@@ -2662,9 +2676,9 @@
     return MV.idbGet(ck).then(function (c) {
       // Fichas guardadas antes de saber la edad se vuelven a pedir en perfiles infantiles
       // Fichas guardadas sin fecha de estreno (versiones anteriores) se vuelven a pedir una vez
-      var fresh = c && c.ts > Date.now() - 14 * 86400e3 && !(MV.isKids() && c.data && c.data.age === undefined) && !(c.data && c.data.source === 'TMDB' && (c.data.date === undefined || c.data.people === undefined || c.data.logo === undefined || !c.data.tr));
+      var fresh = c && c.ts > Date.now() - 14 * 86400e3 && !(MV.isKids() && c.data && c.data.age === undefined) && !(c.data && c.data.source === 'TMDB' && (c.data.date === undefined || c.data.people === undefined || c.data.logo === undefined || c.data.prov === undefined || !c.data.tr));
       if (fresh && item.ltid && c.data && c.data.tmdbId && c.data.tmdbId !== item.ltid) fresh = false;
-      if (fresh) { if (c.data) { MV.learnGenres(item, c.data.genres, c.data.age, c.data.year, c.data.date); if (c.data.tmdbId) MV.learnTid(item, c.data.kind + ':' + c.data.tmdbId); } return c.data; }
+      if (fresh) { if (c.data) { MV.learnGenres(item, c.data.genres, c.data.age, c.data.year, c.data.date); if (c.data.tmdbId) MV.learnTid(item, c.data.kind + ':' + c.data.tmdbId); if (c.data.prov) MV.learnProv(item, c.data.prov); } return c.data; }
       var title = MV.cleanTitle(item.name);
       var year = (item.year || (item.name.match(/\((19|20)\d{2}\)/) || [''])[0].replace(/[()]/g, ''));
       var job;
@@ -2675,7 +2689,7 @@
         if (!data && item.anime && P.tmdbKey) return tmdbMeta(title, year, item.type === 'series' ? 'tv' : 'movie');
         return data;
       }).then(function (data) {
-        if (data) { MV.idbSet(ck, { ts: Date.now(), data: data }); MV.learnGenres(item, data.genres, data.age, data.year, data.date); if (data.tmdbId) MV.learnTid(item, data.kind + ':' + data.tmdbId); }
+        if (data) { MV.idbSet(ck, { ts: Date.now(), data: data }); MV.learnGenres(item, data.genres, data.age, data.year, data.date); if (data.tmdbId) MV.learnTid(item, data.kind + ':' + data.tmdbId); if (data.prov) MV.learnProv(item, data.prov); }
         return data;
       }).catch(function () { return null; });
     });
@@ -2719,7 +2733,7 @@
     return chain.then(function (r) {
       if (!r) return null;
       kind = r._kind || kind;
-      return tmdb('/' + kind + '/' + r.id, '&append_to_response=credits,images,external_ids,keywords,translations,' + (kind === 'tv' ? 'content_ratings' : 'release_dates') + '&include_image_language=es,en,null').then(function (d) {
+      return tmdb('/' + kind + '/' + r.id, '&append_to_response=credits,images,external_ids,keywords,translations,watch/providers,' + (kind === 'tv' ? 'content_ratings' : 'release_dates') + '&include_image_language=es,en,null').then(function (d) {
         // Si no hay sinopsis en español de España, se usa la de México u otro país hispano antes que el inglés
         var trs = ((d.translations && d.translations.translations) || []).filter(function (t) { return t.iso_639_1 === 'es' && t.data; }).sort(function (a, b) { return (b.iso_3166_1 === 'MX') - (a.iso_3166_1 === 'MX'); });
         var esData = function (k) { var t = trs.filter(function (x) { return x.data[k]; })[0]; return t ? t.data[k] : ''; };
@@ -2745,6 +2759,8 @@
           seasons: kind === 'tv' ? (d.seasons || []).filter(function (x) { return x.season_number > 0; }).map(function (x) { return { n: x.season_number, eps: x.episode_count || 0, name: x.name || '' }; }) : [],
           poster: d.poster_path ? IMG + 'w500' + d.poster_path : (d.images && d.images.posters && d.images.posters[0] ? IMG + 'w500' + d.images.posters[0].file_path : (r.poster_path ? IMG + 'w500' + r.poster_path : '')),
           backdrop: d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : '',
+          // Plataformas donde se ve por suscripción (Colombia; si no hay datos, México o EE. UU.)
+          prov: (function () { var w = (d['watch/providers'] && d['watch/providers'].results) || {}, r = w.CO || w.MX || w.US || {}; return (r.flatrate || []).concat(r.ads || [], r.free || []).map(function (p) { return p.provider_name; }).slice(0, 8); })(),
           // Logo del título (como en las plataformas): primero en español, luego en inglés
           logo: (function () { var ls = ((d.images && d.images.logos) || []).filter(function (l) { return !/\.svg$/i.test(l.file_path); }); var l = ls.filter(function (x) { return x.iso_639_1 === 'es'; })[0] || ls.filter(function (x) { return x.iso_639_1 === 'en'; })[0] || ls[0]; return l ? IMG + 'w500' + l.file_path : ''; })(),
           posters: ((d.images && d.images.posters) || []).slice(0, 12).map(function (p) { return IMG + 'w342' + p.file_path; })

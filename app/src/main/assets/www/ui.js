@@ -1687,6 +1687,23 @@
     }).join('') + pls.map(function (p, i) { return platformTile(p, i + apps.length); }).join('');
     return tiles ? '<section class="row"><h3>Plataformas</h3><div class="strip">' + tiles + '</div></section>' : '';
   }
+  /** En segundo plano: pregunta a TMDB en qué plataforma está cada película y serie (de a una, sin trabar) */
+  var PROVQ = { run: false, left: 0, done: {} };
+  function provClassify() {
+    if (PROVQ.run || !P.tmdbKey || MV.isKids() || !MV.provKnown) return;
+    var todo = MV.visible((S.movies || []).concat(S.series || [])).filter(function (i) { return !MV.provKnown(i.key) && !PROVQ.done[i.key]; }).slice(0, 400);
+    PROVQ.left = todo.length; if (!todo.length) return;
+    PROVQ.run = true;
+    var n = 0, found = 0;
+    (function next() {
+      if (n >= todo.length || view.name !== 'platforms') { PROVQ.run = false; PROVQ.left = Math.max(0, todo.length - n); if (found && view.name === 'platforms') { MV._catVer++; MV.rerenderQuiet(); } return; }
+      var it = todo[n++]; PROVQ.done[it.key] = 1; PROVQ.left = todo.length - n;
+      MV.meta(it).then(function (m) { if (m && m.prov && m.prov.length) found++; }).catch(function () {}).then(function () {
+        if (found && n % 25 === 0 && view.name === 'platforms') { MV._catVer++; MV.rerenderQuiet(); }
+        setTimeout(next, Date.now() - (MV._lastKey || 0) < 3000 ? 900 : 250);
+      });
+    })();
+  }
   function platformTile(p, i) {
     return '<button class="card wide f" style="--h:' + MV.hue(p.id + 'mv') + ';animation-delay:' + Math.min(i, 12) * 0.04 + 's" data-act="platform" data-arg="' + p.id + '" data-fid="pl-' + p.id + '">' +
       brandTh(p.id, p.name) + '<div class="meta"><b>' + esc(p.name) + '</b><span>' + p.count + ' títulos</span></div></button>';
@@ -1697,8 +1714,11 @@
       var items = S.items.filter(function (i) { return i.platform === id && i.type !== 'live'; });
       return '<div class="top"><button class="iconbtn f" data-act="back" aria-label="Volver">' + IC.back + '</button></div>' + catalogView('pl-' + id, D.platformName(id), items);
     }
-    var list = platformCounts();
-    return top('Plataformas', '<span class="muted">Según las categorías de tus listas</span>') + loadingBlock() +
+    // Todas las plataformas de streaming; el contenido se ubica solo (TMDB dice dónde se ve cada título en Colombia)
+    var have = {}; platformCounts().forEach(function (p) { have[p.id] = p.count; });
+    var list = D.PLATFORMS.map(function (p) { return { id: p.id, name: p.name, count: have[p.id] || 0 }; }).sort(function (a, b) { return (b.count > 0) - (a.count > 0) || b.count - a.count; });
+    provClassify();
+    return top('Plataformas', '<span class="muted">' + (PROVQ.left ? 'Ubicando títulos en su plataforma… faltan ' + PROVQ.left : 'Cada título sale en la plataforma donde se ve') + '</span>') + loadingBlock() +
       (list.length ? '<div class="pgrid">' + list.map(function (p, i) { return platformTile(p, i); }).join('') + '</div>'
         : '<div class="empty glass"><h2>No encontramos plataformas en tus listas</h2><p class="muted">Aparecen cuando las categorías de tus listas llevan el nombre del servicio, por ejemplo “Netflix Series” o “Disney+ Películas”.</p></div>');
   };

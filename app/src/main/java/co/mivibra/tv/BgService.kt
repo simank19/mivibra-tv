@@ -20,6 +20,10 @@ class BgService : Service() {
         @Volatile var title = "Publicando"
         @Volatile var text = "Empezando…"
         @Volatile var running = false
+        // Se pidió arrancar pero Android aún no llamó onStartCommand: en ese lapso NO se puede detener el servicio
+        // (Android cierra la app con "did not then call startForeground")
+        @Volatile var starting = false
+        private val ui = android.os.Handler(android.os.Looper.getMainLooper())
 
         // Varias tareas a la vez (publicar una carpeta, bajar juegos o libros): la notificación sigue mientras quede alguna
         private val tasks = java.util.concurrent.ConcurrentHashMap<String, Array<String>>()
@@ -30,9 +34,18 @@ class BgService : Service() {
         fun start(c: Context, t: String) = start(c, "pub", t)
         fun start(c: Context, key: String, t: String) {
             tasks[key] = arrayOf(t, "Empezando…"); refresh()
-            if (running) { update(c); return }
-            val i = Intent(c, BgService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
+            if (running || starting) { update(c); return }
+            // Las cargas cortas (abrir una lista, bajar una carátula) muchas veces terminan en menos de 3 s:
+            // el servicio solo se arranca si siguen trabajando después de ese tiempo
+            if (key.startsWith("j:")) { ui.postDelayed({ if (tasks.isNotEmpty() && !running && !starting) launch(c.applicationContext) }, 3000); return }
+            launch(c)
+        }
+        private fun launch(c: Context) {
+            starting = true
+            try {
+                val i = Intent(c, BgService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
+            } catch (_: Exception) { starting = false }
         }
         fun update(c: Context, t: String) = update(c, "pub", t)
         fun update(c: Context, key: String, t: String) { tasks[key]?.let { it[1] = t }; refresh(); update(c) }
@@ -42,7 +55,10 @@ class BgService : Service() {
         fun stop(c: Context) = stop(c, "pub")
         fun stop(c: Context, key: String) {
             tasks.remove(key); refresh()
-            if (tasks.isEmpty()) { running = false; try { c.stopService(Intent(c, BgService::class.java)) } catch (_: Exception) {} } else update(c)
+            if (tasks.isEmpty()) {
+                // Si todavía está arrancando, se detiene solo apenas Android lo deje (después de startForeground)
+                if (running) { running = false; try { c.stopService(Intent(c, BgService::class.java)) } catch (_: Exception) {} }
+            } else update(c)
         }
         fun busy() = tasks.isNotEmpty()
 
@@ -59,14 +75,30 @@ class BgService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        running = true
+        // Siempre se llama startForeground primero (aunque ya no haya tareas): si no, Android cierra la app
+        var ok = false
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, note(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            else startForeground(ID, note(this))
-        } catch (_: Exception) { stopSelf() }
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, note(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(ID, note(this))
+            ok = true
+        } catch (_: Exception) {}
+        if (!ok) try { startForeground(ID, note(this)); ok = true } catch (_: Exception) {}
+        starting = false
+        running = ok
+        if (!ok || tasks.isEmpty()) {
+            running = false
+            try { if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true) } catch (_: Exception) {}
+            stopSelf()
+        }
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() { running = false; super.onDestroy() }
+    /** Android 15+: tiempo máximo de las tareas de sincronización alcanzado → se cierra el servicio sin cerrar la app */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        running = false
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        stopSelf()
+    }
+
+    override fun onDestroy() { running = false; starting = false; super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 }
