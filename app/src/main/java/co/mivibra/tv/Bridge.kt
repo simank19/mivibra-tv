@@ -210,6 +210,7 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun tgChatFiles(id: String, chatId: String, from: String, limit: Int, kind: String, query: String) = tgc(id, "chatFiles", chatId, from, limit, kind, query)
     @JavascriptInterface fun tgSearch(id: String, query: String, offset: String, kind: String) = tgc(id, "search", query, offset, kind)
     @JavascriptInterface fun tgPublic(id: String, username: String) = tgc(id, "public", username)
+    @JavascriptInterface fun tgInvite(id: String, hash: String, chatId: String) = tgc(id, "invite", hash, chatId)
     @JavascriptInterface fun tgHistory(id: String, chatId: String, max: Int) = tgc(id, "history", chatId, max)
     @JavascriptInterface fun tgMessage(id: String, chatId: String, msgId: String) = tgc(id, "message", chatId, msgId)
     @JavascriptInterface fun tgThumb(id: String, fileId: Int) = tgc(id, "thumb", fileId)

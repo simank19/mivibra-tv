@@ -27,11 +27,12 @@
   function bookSrc(item) {
     var u = item.url || '';
     // Capítulos publicados desde un canal de Telegram (tg:canal/mensaje): se bajan con la sesión de Telegram de quien lee
-    var tg = /^tg:([\w]{4,40})\/(\d+)/.exec(u);
+    var tg = /^tg:(\+[\w-]{8,}@-?\d+|[\w]{4,40})\/(\d+)/.exec(u);
     if (tg) {
       if (!MV.tgReady) return Promise.reject(new Error('Telegram funciona en la app instalada'));
       return MV.tgReady().then(function (ok) {
         if (!ok) throw new Error('Para leer este capítulo inicia sesión con tu Telegram');
+        if (tg[1][0] === '+') { var pv = tg[1].slice(1).split('@'); return MV.call('tgInvite', [pv[0], pv[1]]); }
         return MV.call('tgPublic', [tg[1]]);
       }).then(function (ch) { return MV.call('tgMessage', [String(ch.id), String(tg[2])]); }).then(function (m) {
         if (!m || !m.fileId) throw new Error('Ese capítulo ya no está en el canal');

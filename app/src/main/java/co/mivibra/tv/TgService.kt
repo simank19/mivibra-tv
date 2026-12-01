@@ -52,6 +52,7 @@ class TgService : Service() {
         "chatFiles" -> Tg.chatFiles(a.getString(0).toLong(), a.getString(1).toLongOrNull() ?: 0L, a.getInt(2), a.getString(3), a.getString(4))
         "search" -> Tg.search(a.getString(0), a.getString(1), a.getString(2))
         "public" -> Tg.publicChat(a.getString(0))
+        "invite" -> Tg.inviteChat(a.getString(0), a.optString(1, "0").toLongOrNull() ?: 0L)
         "history" -> Tg.history(a.getString(0).toLong(), a.getInt(1))
         "message" -> Tg.message(a.getString(0).toLong(), a.getString(1).toLong()) ?: JSONObject()
         "thumb" -> Tg.thumb(a.getInt(0))

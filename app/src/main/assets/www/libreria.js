@@ -167,7 +167,7 @@
   // ---------- Mangas y manhwas desde un canal de Telegram: cada PDF/CBZ/CBR del canal queda como un capítulo ----------
   var TGK = 'manga';
   function tgForm() {
-    MV.modal('<h2>Publicar desde Telegram</h2><p class="muted">Pega el enlace de tu canal público (https://t.me/micanal) o su nombre (@micanal). Cada PDF, CBZ o CBR del canal queda como un capítulo en Mangas. Para leerlos, cada usuario usa su propia sesión de Telegram.</p>' +
+    MV.modal('<h2>Publicar desde Telegram</h2><p class="muted">Pega el enlace de tu canal: si es público, https://t.me/micanal; si es privado, su enlace de invitación (https://t.me/+…). El canal puede seguir privado: quien abra un capítulo entra al canal con ese enlace usando su propio Telegram. Cada PDF, CBZ o CBR del canal queda como un capítulo en Mangas. Para leerlos, cada usuario usa su propia sesión de Telegram.</p>' +
       '<input class="in f" id="lbtg-ch" placeholder="https://t.me/micanal" data-autofocus>' +
       '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Nombre de la obra (opcional; si lo dejas vacío se usa el nombre del canal)</label><input class="in f" id="lbtg-obra">' +
       '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Solo archivos que contengan (opcional, para tomar solo una obra del canal)</label><input class="in f" id="lbtg-q">' +
@@ -178,14 +178,16 @@
   function tgGo() {
     var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }, msg = function (t) { var e = document.getElementById('lbtg-msg'); if (e) e.textContent = t; };
     var raw0 = v('lbtg-ch'), ch = raw0.replace(/^@/, '').replace(/^(https?:\/\/)?(www\.)?(t|telegram)\.(me|dog)\/(s\/)?/i, '').split(/[\/?#]/)[0], obra = v('lbtg-obra'), q = MV.norm(v('lbtg-q'));
-    if (/^(\+|joinchat|c)$/i.test(ch) || /t\.me\/(\+|joinchat\/|c\/)/i.test(raw0)) return msg('Ese es un enlace de canal privado. Pon el canal como público (con nombre @…) y pega su enlace https://t.me/nombre.');
-    if (!/^\w{4,40}$/.test(ch)) return msg('Pega el enlace de tu canal (https://t.me/micanal) o su nombre (@micanal).');
+    // Canal privado: enlace de invitación (t.me/+xxxx o t.me/joinchat/xxxx)
+    var inv = /t(?:elegram)?\.(?:me|dog)\/(?:\+|joinchat\/)([\w-]{8,})/i.exec(raw0) || /^\+([\w-]{8,})$/.exec(raw0);
+    if (!inv && /t\.me\/c\//i.test(raw0)) return msg('Ese es el enlace de un mensaje. Para un canal privado pega su enlace de invitación (https://t.me/+…): en Telegram, Información del canal › Enlace de invitación.');
+    if (!inv && !/^\w{4,40}$/.test(ch)) return msg('Pega el enlace de tu canal: público (https://t.me/micanal) o el de invitación si es privado (https://t.me/+…).');
     if (!MV.tgReady) return msg('Telegram funciona en la app instalada.');
     var btn = document.getElementById('lbtg-go'); if (btn) btn.disabled = true;
     msg('Conectando con Telegram…');
     MV.tgReady().then(function (ok) {
       if (!ok) throw new Error('Inicia sesión con tu Telegram para leer el canal');
-      return MV.call('tgPublic', [ch]);
+      return inv ? MV.call('tgInvite', [inv[1], '0']).then(function (c) { c.username = '+' + inv[1] + '@' + c.id; return c; }) : MV.call('tgPublic', [ch]);
     }).then(function (c) {
       msg('Leyendo los mensajes de ' + (c.title || ch) + '…');
       return MV.call('tgHistory', [String(c.id), 5000]).then(function (items) { return { c: c, items: items || [] }; });

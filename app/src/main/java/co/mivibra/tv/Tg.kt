@@ -151,6 +151,9 @@ object Tg {
         e.message.contains("PHONE_CODE_EXPIRED") -> "El código venció: pide uno nuevo"
         e.message.contains("PASSWORD_HASH_INVALID") -> "La contraseña de verificación en dos pasos no es correcta"
         e.message.contains("FLOOD_WAIT") -> "Telegram pide esperar un rato antes de volver a intentar"
+        e.message.contains("INVITE_HASH_EXPIRED") || e.message.contains("INVITE_HASH_INVALID") -> "Ese enlace de invitación venció o no es válido"
+        e.message.contains("INVITE_REQUEST_SENT") -> "Se envió la solicitud para entrar al canal; falta que el administrador la apruebe"
+        e.message.contains("CHANNELS_TOO_MUCH") -> "Tu Telegram ya está en el máximo de canales; sal de alguno para entrar a este"
         e.message.contains("USERNAME_NOT_OCCUPIED") || e.message.contains("USERNAME_INVALID") -> "No existe un canal con ese nombre"
         else -> e.message
     }
@@ -226,6 +229,26 @@ object Tg {
         val ch = call(TdApi.SearchPublicChat(u)) as TdApi.Chat
         return JSONObject().put("id", ch.id).put("title", ch.title).put("username", u).put("photo", mini(ch.photo?.minithumbnail) ?: JSONObject.NULL)
     }
+
+    /** Canal privado por enlace de invitación (t.me/+xxxx): si ya eres miembro lo abre; si no, te une con el enlace. */
+    fun inviteChat(hash: String, knownId: Long): JSONObject {
+        if (knownId != 0L) try {
+            val ch = call(TdApi.GetChat(knownId), 20) as TdApi.Chat
+            val st = (call(TdApi.GetChatMember(knownId, TdApi.MessageSenderUser(me())), 20) as TdApi.ChatMember).status
+            if (st !is TdApi.ChatMemberStatusLeft && st !is TdApi.ChatMemberStatusBanned) return JSONObject().put("id", ch.id).put("title", ch.title).put("photo", mini(ch.photo?.minithumbnail) ?: JSONObject.NULL)
+        } catch (_: Exception) {}
+        val link = "https://t.me/+" + hash.trim().removePrefix("+")
+        val info = call(TdApi.CheckChatInviteLink(link), 30) as TdApi.ChatInviteLinkInfo
+        val ch: TdApi.Chat = if (info.chatId != 0L && info.accessibleFor == 0) call(TdApi.GetChat(info.chatId), 20) as TdApi.Chat else {
+            if (info.createsJoinRequest) {
+                try { call(TdApi.JoinChatByInviteLink(link), 30) } catch (_: Exception) {}
+                throw IllegalStateException("Se envió tu solicitud para entrar a «" + info.title + "». Cuando el administrador la apruebe podrás leer.")
+            }
+            call(TdApi.JoinChatByInviteLink(link), 30) as TdApi.Chat
+        }
+        return JSONObject().put("id", ch.id).put("title", ch.title).put("photo", mini(ch.photo?.minithumbnail) ?: JSONObject.NULL)
+    }
+    private fun me(): Long = (call(TdApi.GetMe(), 20) as TdApi.User).id
 
     /** Todo el historial de un canal (para armar un curso), del más viejo al más nuevo. Máximo 3000 mensajes. */
     /** Un mensaje (lección de un curso) con su archivo; null si ya no está */
