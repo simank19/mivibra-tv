@@ -75,6 +75,7 @@
     var o = { url: s.u, entry: s.z }; if (keepKey) o.keep = keepKey;
     return MV.call('audioPackGet', [JSON.stringify(o)], onP);
   }
+  MV.musicSrc = function (s) { return srcOf(s); };   // también lo usan Audiolibros y Pódcast propios
   function srcOf(s) {
     try { notePlay(s); } catch (e) {}
     var kp = kept()[keyOf(s)]; if (kp && MV.mediaUrl) return Promise.resolve(MV.mediaUrl(kp, extOf(s)));

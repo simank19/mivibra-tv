@@ -6,7 +6,7 @@
   var MV = window.MV;
   if (!MV || !MV.VIEWS) return;
   var esc = MV.esc || function (s) { return String(s); };
-  var KIND = { libro: 'Libro', manga: 'Manga', comic: 'Cómic', revista: 'Revista' };
+  var KIND = { libro: 'Libro', manga: 'Manga', manhwa: 'Manhwa', comic: 'Cómic', revista: 'Revista' };
   var cat = 'Todas', F = null, Q = '';
 
   function isAdmin() { return !!(MV.acct && MV.acct.isAdmin && MV.acct.isAdmin()); }

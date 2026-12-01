@@ -61,7 +61,9 @@
   // ---------- Pantalla ----------
   MV.VIEWS.podcast = function () {
     var top = MV.topHtml ? MV.topHtml('MiVibra Podcast', '') : '<h1>MiVibra Podcast</h1>';
-    var tabs = '<div class="chips">' + [['mv', 'Comunidad MiVibra'], ['rss', 'Pódcast'], ['lv', 'Audiolibros gratis']].map(function (t) { return '<button class="chip f' + (TAB === t[0] ? ' on' : '') + '" data-act="pcTab" data-arg="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    var tabs = '<div class="chips">' + [['mv', 'Comunidad MiVibra'], ['aul', 'Audiolibros MiVibra'], ['pdm', 'Pódcast MiVibra'], ['rss', 'Pódcast'], ['lv', 'Audiolibros gratis']].map(function (t) { return '<button class="chip f' + (TAB === t[0] ? ' on' : '') + '" data-act="pcTab" data-arg="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    if (TAB === 'aul' && MV.audiotecaView) return top + tabs + MV.audiotecaView('audiolibro');
+    if (TAB === 'pdm' && MV.audiotecaView) return top + tabs + MV.audiotecaView('podcast');
     if (TAB === 'rss') return top + tabs + rssView();
     if (TAB === 'lv') return top + tabs + lvView();
     if (!me()) return top + tabs + '<div class="empty glass"><h2>Comunidad MiVibra</h2><p class="muted">Inicia sesión con tu cuenta de MiVibra para escuchar y crear pódcast con tu avatar. Los pódcast y audiolibros gratis funcionan sin sesión.</p></div>';

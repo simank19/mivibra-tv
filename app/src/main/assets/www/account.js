@@ -40,7 +40,7 @@
   function doc() { return firebase.firestore().collection('app').doc('config'); }
   // Librería, Tienda y Cursos van en documentos aparte (app/libros, app/tienda, app/cursos): así el de las listas
   // nunca pasa el límite de 1 MB de Firebase (antes iba todo junto y, lleno de libros, las listas dejaban de llegar).
-  var PARTS = { librosExtra: 'libros', tiendaExtra: 'tienda', cursosExtra: 'cursos', musicaExtra: 'musica' };
+  var PARTS = { librosExtra: 'libros', tiendaExtra: 'tienda', cursosExtra: 'cursos', musicaExtra: 'musica', audioExtra: 'audio' };
   var partData = {}, partState = {}, partUnsub = {}, migrated = {};
   function partDoc(n) { return firebase.firestore().collection('app').doc(n); }
   // Portadas sacadas de los EPUB de la Librería: cada una en su documento (app/pt-…), reducida a 360 px.

@@ -1809,8 +1809,15 @@
     if (starting) return starting;
     var lists = S.lists.filter(function (l) { return MV.listOn(l); });
     if (!lists.length) return Promise.resolve();
-    openHome();
-    var pr = starting = openSnap().then(function (fast) {
+    var homeOk = openHome();
+    // Con el Inicio guardado ya pintado, el catálogo grande se lee después de elegir el perfil: leerlo bloqueaba la
+    // pantalla de perfiles unos segundos en los TV y el toque para entrar tardaba en responder
+    var gate = !homeOk ? Promise.resolve() : new Promise(function (res) {
+      var done = false, go = function () { if (done) return; done = true; setTimeout(res, 900); };
+      if (!MV.viewName || MV.viewName() !== 'profiles') return go();
+      MV.on('profile', go); setTimeout(go, 20000);
+    });
+    var pr = starting = gate.then(openSnap).then(function (fast) {
       if (!fast) return startFull(lists);
       S.loading = false; MV.emit('catalog');
       MV.loadEpg(false);

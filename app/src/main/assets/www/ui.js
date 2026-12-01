@@ -167,7 +167,7 @@
   function navTools() {
     if (MV.isKids()) return '';
     var img = function (f) { return '<img class="navimg" src="img/brands/' + f + '" alt="">'; };
-    var T = [['nav', 'music', IC.music, 'Música'], ['nav', 'books', IC.book, 'Lectura'], ['nav', 'games', IC.games, 'Juegos'], ['nav', 'browser', IC.globe, 'Navegador'],
+    var T = [['nav', 'music', IC.music, 'Música'], ['nav', 'books', IC.book, 'Lectura'], ['nav', 'mangas', IC.anime || IC.book, 'Mangas'], ['nav', 'games', IC.games, 'Juegos'], ['nav', 'browser', IC.globe, 'Navegador'],
       ['nav', 'podcast', IC.mic, 'Podcast'], ['navAudiobooks', '', IC.headphones, 'Audiolibros'], ['nav', 'radio', IC.radio, 'Radio'], ['nav', 'cursos', IC.play, 'Cursos'],
       ['adultOpen', '', IC.lock, '+18'], ['openStreams', 'twitch', img('twitch.svg'), 'Twitch'], ['openStreams', 'kick', img('kick.svg'), 'Kick'], ['nav', 'youtube', IC.yt, 'YouTube'],
       ['openDiag', '', IC.diag, 'Diagnóstico'], ['nav', 'telegram', IC.send, 'Telegram'], ['nav', 'party', IC.party, 'Fiesta']];
@@ -204,6 +204,7 @@
   // ---------- Render ----------
   var VIEWS = {};
   MV.VIEWS = VIEWS;
+  var navLastView = '';
   function render(keepFocus) {
     // Dónde está el usuario (perfil, pantalla y si hay un video de YouTube abierto), por si Android cierra la página
     if (S.pid && view.name !== 'profiles' && view.name !== 'boot') { try { MV.save('lastSpot', { pid: S.pid, v: view.name, a: typeof view.arg === 'string' ? view.arg : null, yt: !!(MV.ytPlayer && MV.ytPlayer.isOpen && MV.ytPlayer.isOpen()), at: Date.now() }); } catch (e) {} }
@@ -235,14 +236,17 @@
     if (MV.headMode) MV.headMode();
     if (!full) {
       var sd = document.querySelector('.side');
+      var navChanged = navLastView !== view.name; navLastView = view.name;
       if (sd && window.innerWidth <= 760) {
         sd.scrollLeft = sideX;
+        if (navChanged) {
         // Si la sección activa quedó fuera de la vista, se desliza lo justo para mostrarla
         var on = sd.querySelector('.nav.on');
         if (on) {
           var l = on.offsetLeft, r = l + on.offsetWidth;
           if (l < sd.scrollLeft) sd.scrollLeft = l - 8;
           else if (r > sd.scrollLeft + sd.clientWidth) sd.scrollLeft = r - sd.clientWidth + 8;
+        }
         }
       }
       pillFx('nav', sd, sd && sd.querySelector('.nav.on'), window.innerWidth > 760);
@@ -266,10 +270,13 @@
   /** Redibujar por algo que llegó en segundo plano: espera a que no estés usando el control y junta varios en uno
       (redibujar el Inicio mientras navegas en un TV box se sentía como un congelón). */
   var quietT = null;
+  // Toques y desplazamientos (celular): mientras deslizas no se redibuja nada que no hayas pedido
+  ['touchstart', 'touchmove', 'wheel'].forEach(function (ev) { document.addEventListener(ev, function () { MV._lastTouch = Date.now(); }, { passive: true, capture: true }); });
+  document.addEventListener('scroll', function () { MV._lastTouch = Date.now(); }, { passive: true, capture: true });
   MV.rerenderQuiet = function () {
     if (quietT) return;
     quietT = setTimeout(function again() {
-      if (Date.now() - (MV._lastKey || 0) < 5000 || MV.playing || (MV.modalOpen && MV.modalOpen())) { quietT = setTimeout(again, 3000); return; }
+      if (Date.now() - (MV._lastKey || 0) < 5000 || Date.now() - (MV._lastTouch || 0) < 4000 || MV.playing || (MV.modalOpen && MV.modalOpen())) { quietT = setTimeout(again, 2000); return; }
       quietT = null; MV.rerender();
     }, 1500);
   };
@@ -4414,7 +4421,7 @@
     expGenre: function (v) { EXP.genre = v; limits.explore = 60; keepPlace(); },
     expYear: function (v) { EXP.year = v; limits.explore = 60; keepPlace(); },
     expSort: function (v) { EXP.sort = v; limits.explore = 60; keepPlace(); },
-    navAudiobooks: function () { MV.go('podcast'); setTimeout(function () { if (MV.ACT.pcTab) MV.ACT.pcTab('lv'); }, 60); },
+    navAudiobooks: function () { MV.go('podcast'); setTimeout(function () { if (MV.ACT.pcTab) MV.ACT.pcTab('aul'); }, 60); },
     devBad: function () { DEVBAD = !DEVBAD; MV.rerender(); },
     lsDiscard: function () {
       var pd = MV.acct.listsPending && MV.acct.listsPending(); if (!pd) return;
@@ -5290,7 +5297,7 @@
       }).catch(function (e) { DISC.error = e.message; });
     })).then(function () {
       DISC.loading = false; DISC.ts = Date.now();
-      if (view.name === 'discover' || view.name === 'home') MV.rerender();
+      if (view.name === 'discover' || view.name === 'home') MV.rerenderQuiet();
     });
   }
   MV.on('catalog', function () {
@@ -6237,8 +6244,12 @@
       (b.poster || (b.poster = (MV.bookShelf && MV.bookShelf.coverOf(b)) || (MV.bookCover && MV.bookCover(b.key))), b.poster || !MV.bookShelf || setTimeout(function () { MV.bookShelf.want(b); }, 0), '') + '<div class="bc">' + (b.poster ? '<img src="' + esc(b.poster) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '<i>' + esc(b.name) + '</i><em>' + (BOOK_KINDS[b.kind] || 'Libro') + (b.fmt ? ' · ' + esc(String(b.fmt).toUpperCase()) : '') + '</em>' +
       (pct ? '<div class="bp"><b style="width:' + pct + '%"></b></div>' : '') + '</div><b>' + esc(b.name) + '</b><span>' + esc(b.group || '') + '</span></button>';
   }
-  VIEWS.books = function () {
-    var all = visibleBooks(), counts = {};
+  // Mangas aparte de Lectura: Mangas = manga, manhwa y cómic; Lectura = libros, revistas y colecciones
+  var MANGA_K = { manga: 1, manhwa: 1, comic: 1 }, BOOKMODE = 'libros';
+  VIEWS.mangas = function () { BOOKMODE = 'manga'; if (BOOKF !== 'all' && !MANGA_K[BOOKF]) BOOKF = 'all'; return VIEWS.books(true); };
+  VIEWS.books = function (fromMangas) {
+    if (fromMangas !== true) { BOOKMODE = 'libros'; if (MANGA_K[BOOKF]) BOOKF = 'all'; }
+    var all = visibleBooks().filter(function (b) { var m = !!MANGA_K[b.kind]; return BOOKMODE === 'manga' ? m : !m; }), counts = {};
     all.forEach(function (b) { counts[b.kind] = (counts[b.kind] || 0) + 1; });
     var q = MV.norm ? MV.norm(BOOKQ) : BOOKQ.toLowerCase();
     var groups = {}; all.forEach(function (b) { if (BOOKF === 'all' || b.kind === BOOKF) groups[b.group || ''] = (groups[b.group || ''] || 0) + 1; });
@@ -6250,12 +6261,12 @@
     var viewOk = function (b) { return BOOKV === 'all' || (BOOKV === 'fav' ? !!favs[b.key] : BOOKV === 'read' ? b.kind !== 'pack' && isRead(b) : b.kind !== 'pack' && !isRead(b) && bookPctOf(b) > 0); };
     var list = all.filter(function (b) { return viewOk(b) && (!BOOKA || bookAuthor(b) === BOOKA) && (!BOOKGEN || bookGenres(b).indexOf(BOOKGEN) >= 0) && (!BOOKG || (b.group || '') === BOOKG) && (BOOKF === 'all' || b.kind === BOOKF) && (!q || (MV.norm ? MV.norm(b.name + ' ' + (b.group || '')) : (b.name + ' ' + b.group).toLowerCase()).indexOf(q) >= 0); });
     var rr = (MV.readRecent ? MV.readRecent() : []).map(function (r) { return (S.bookByKey && S.bookByKey[r.key]) || (r.path ? { key: r.key, name: r.name, path: r.path, kind: r.kind, type: 'book', group: 'De tu equipo' } : null); }).filter(Boolean);
-    var tabs = [['all', 'Todo', all.length], ['manga', 'Mangas', counts.manga], ['comic', 'Cómics', counts.comic], ['libro', 'Libros', counts.libro], ['revista', 'Revistas', counts.revista], ['pack', 'Colecciones', counts.pack]].filter(function (t) { return t[0] === 'all' || t[2]; });
+    var tabs = [['all', 'Todo', all.length], ['manga', 'Mangas', counts.manga], ['manhwa', 'Manhwas', counts.manhwa], ['comic', 'Cómics', counts.comic], ['libro', 'Libros', counts.libro], ['revista', 'Revistas', counts.revista], ['pack', 'Colecciones', counts.pack]].filter(function (t) { return t[0] === 'all' || t[2]; });
     var webs = webBookLists(), canWeb = MV.acct.canAdd ? MV.acct.canAdd() : MV.acct.canEdit();
     // Categorías: las de tus listas/páginas; si todo viene de una sola, los géneros de los libros
     var gens = {}; if (gnames.length <= 1) all.forEach(function (b) { if (BOOKF === 'all' || b.kind === BOOKF) bookGenres(b).forEach(function (g) { gens[g] = (gens[g] || 0) + 1; }); });
     var gennames = Object.keys(gens).filter(function (g) { return gens[g] >= 2; }).sort(function (a, b) { return gens[b] - gens[a]; }).slice(0, 30);
-    var html = top('Lectura', '<button class="pill f" data-act="lbGo">' + IC.book + 'MiVibra eBook Store</button><button class="pill f" data-act="bookAdd">' + IC.plus + 'Agregar libros</button>') +
+    var html = top(BOOKMODE === 'manga' ? 'Mangas' : 'Lectura', '<button class="pill f" data-act="lbGo">' + IC.book + 'MiVibra eBook Store</button><button class="pill f" data-act="bookAdd">' + IC.plus + 'Agregar libros</button>') +
       (all.length ? '<div class="booksearch"><input class="in f" id="bookQ" placeholder="' + (webs.length ? 'Buscar libro (también en tus páginas)…' : 'Buscar título o autor…') + '" value="' + esc(BOOKQ) + '" autocomplete="off" enterkeyhint="search"></div>' +
         '<div class="chips scrollx">' + tabs.map(function (t) { return '<button class="chip f' + (BOOKF === t[0] ? ' on' : '') + '" data-act="bookTab" data-arg="' + t[0] + '">' + t[1] + ' <small>' + (t[2] || 0) + '</small></button>'; }).join('') + '</div>' +
         (gnames.length > 1 ? '<div class="chips scrollx"><button class="chip f' + (!BOOKG ? ' on' : '') + '" data-act="bookGroup" data-arg="">Todas las categorías</button>' + gnames.slice(0, 80).map(function (g) { return '<button class="chip f' + (BOOKG === g ? ' on' : '') + '" data-act="bookGroup" data-arg="' + esc(g) + '">' + esc(g.replace(/^[^·]+·\s*/, '') || g) + ' <small>' + groups[g] + '</small></button>'; }).join('') + '</div>'
@@ -6961,8 +6972,14 @@
   var idxT = null;
   function buildIdx() { if (Date.now() - (MV._lastKey || 0) < 1500) { idxT = setTimeout(buildIdx, 2000); return; } searchIndexBg(); }
   MV.on('catalog', function () { if (S.loading) return; clearTimeout(idxT); idxT = setTimeout(buildIdx, 2500); });
-  MV.on('catalog', function () { if (['boot', 'profiles', 'profileEdit', 'settings', 'games'].indexOf(view.name) < 0) MV.rerender(); });
-  MV.on('epg', function () { if (view.name === 'guide' || view.name === 'live' || view.name === 'home') MV.rerender(); });
+  // Lo que llega en segundo plano (listas, guía) se redibuja cuando no estás tocando ni moviéndote por la pantalla,
+  // y nunca en la ficha (ahí cambiaba de temporada sola) ni en pantallas que no muestran el catálogo
+  MV.on('catalog', function () {
+    if (['boot', 'profiles', 'profileEdit', 'settings', 'games', 'detail', 'player', 'utils', 'music', 'books', 'mangas', 'libreria', 'tienda', 'podcast', 'radio', 'browser', 'cursos', 'telegram', 'party', 'youtube'].indexOf(view.name) >= 0) return;
+    if (S.loading && S.items && S.items.length) return MV.rerenderQuiet();
+    MV.rerenderQuiet();
+  });
+  MV.on('epg', function () { if (view.name === 'guide' || view.name === 'live' || view.name === 'home') MV.rerenderQuiet(); });
   MV.on('synced', function () { if (view.name === 'home' || view.name === 'history' || view.name === 'favs') MV.rerender(); });
   MV.on('sync', function () { if (view.name === 'settings') MV.rerender(); });
   MV.on('dupes', function () {
@@ -7267,3 +7284,5 @@
   }
   document.addEventListener('DOMContentLoaded', boot);
 })();
+
+;(function () { var V = window.MV && window.MV.VIEWS; if (V && V.books && V.books.after && V.mangas) V.mangas.after = V.books.after; })();
