@@ -150,7 +150,7 @@
   var UTILS = [['youtube', 'YouTube', 'yt', 'Videos, tendencias y búsqueda'], ['music', 'Música', 'music', 'MiVibra Music Store, YouTube Music y tu música'], ['podcast', 'MiVibra Podcast', 'mic', 'Escucha y graba con tu avatar'], ['radio', 'Radio', 'radio', 'Emisoras de Colombia y el mundo'], ['browser', 'Navegador', 'globe', 'Con bloqueador de anuncios'], ['games', 'Juegos', 'games', 'Consolas clásicas y ports'], ['books', 'Lectura', 'book', 'Mangas, cómics, libros y revistas'], ['cursos', 'Cursos', 'play', 'Cursos en video, con tu avance'], ['telegram', 'Mi Telegram', 'chat', 'Películas y series de tus canales']];
   function navOwner(name) {
     if (name === 'guide' || name === 'sports') return 'live';
-    if (name === 'adult') return MV.adultOk() ? 'adult' : 'utils';
+    if (name === 'adult') return 'adult';
     if (name === 'streams' || name === 'webvids' || name === 'webseries') return name;
     if (UTILS.some(function (u) { return u[0] === name; })) return name;
     return name;
@@ -167,14 +167,14 @@
   function navTools() {
     if (MV.isKids()) return '';
     var img = function (f) { return '<img class="navimg" src="img/brands/' + f + '" alt="">'; };
-    var T = [['nav', 'music', IC.music, 'MiVibra Music Store'], ['nav', 'books', IC.book, 'Lectura'], ['nav', 'games', IC.games, 'Juegos'], ['nav', 'browser', IC.globe, 'Navegador'],
-      ['nav', 'podcast', IC.mic, 'MiVibra Podcast'], ['navAudiobooks', '', IC.headphones, 'Audiolibros'], ['nav', 'radio', IC.radio, 'Radio'], ['nav', 'cursos', IC.play, 'Cursos'],
+    var T = [['nav', 'music', IC.music, 'Música'], ['nav', 'books', IC.book, 'Lectura'], ['nav', 'games', IC.games, 'Juegos'], ['nav', 'browser', IC.globe, 'Navegador'],
+      ['nav', 'podcast', IC.mic, 'Podcast'], ['navAudiobooks', '', IC.headphones, 'Audiolibros'], ['nav', 'radio', IC.radio, 'Radio'], ['nav', 'cursos', IC.play, 'Cursos'],
       ['adultOpen', '', IC.lock, '+18'], ['openStreams', 'twitch', img('twitch.svg'), 'Twitch'], ['openStreams', 'kick', img('kick.svg'), 'Kick'], ['nav', 'youtube', IC.yt, 'YouTube'],
-      ['openDiag', '', IC.diag, 'Diagnóstico'], ['nav', 'telegram', IC.send, 'Mi Telegram'], ['nav', 'party', IC.party, 'Fiesta']];
+      ['openDiag', '', IC.diag, 'Diagnóstico'], ['nav', 'telegram', IC.send, 'Telegram'], ['nav', 'party', IC.party, 'Fiesta']];
     var cur = view.name;
     return '<span class="navsep" aria-hidden="true"></span>' + T.map(function (t) {
       var on = t[0] === 'nav' && cur === t[1];
-      return '<button class="nav ico f' + (on ? ' on' : '') + '" data-act="' + t[0] + '"' + (t[1] ? ' data-arg="' + t[1] + '"' : '') + ' data-fid="nt-' + (t[1] || t[0]) + '" aria-label="' + t[3] + '" title="' + t[3] + '">' + t[2] + '</button>';
+      return '<button class="nav ico f' + (on ? ' on' : '') + '" data-act="' + t[0] + '"' + (t[1] ? ' data-arg="' + t[1] + '"' : '') + ' data-fid="nt-' + (t[1] || t[0]) + '">' + t[2] + '<span>' + t[3] + '</span></button>';
     }).join('');
   }
   /** Menú en el orden que eligió el superadministrador (Inicio siempre primero y Ajustes siempre al final). */
@@ -1664,7 +1664,7 @@
     max: ['linear-gradient(135deg,#002BE7,#0A0F3D)', 'w'], paramount: ['linear-gradient(135deg,#0064FF,#001A4D)', 'w'], apple: ['#111', 'w'],
     hulu: ['#0B0C0F', 'c'], crunchyroll: ['#111', 'c'], peacock: ['#000', 'w'], mubi: ['#111', 'w'], starz: ['#000', 'w'], showtime: ['linear-gradient(135deg,#B10000,#3A0000)', 'w'],
     vix: ['#FF5A01', 'c', 'png'], discovery: ['linear-gradient(135deg,#0B4A8B,#071A33)', 'c', 'png'], pluto: ['#000', 'c', 'png'],
-    amc: ['linear-gradient(135deg,#3A3420,#14120B)', 'c', 'png'], viki: ['#0C9BFF', 'c', 'png']
+    amc: ['linear-gradient(135deg,#3A3420,#14120B)', 'c', 'png'], viki: ['#0C9BFF', 'c', 'png'], star: ['linear-gradient(135deg,#2A2350,#120F26)', 'c', 'png']
   };
   function brandTh(id, name) {
     var b = BRAND[id];
@@ -4145,7 +4145,7 @@
     profMenu: function () {
       var p = MV.profile() || {}, u = MV.acct && MV.acct.user ? MV.acct.user() : null;
       MV.modal('<div style="display:flex;gap:14px;align-items:center;margin-bottom:14px"><img class="avatar" src="' + esc(MV.avatarOf(p.avatar)) + '" alt="" style="width:54px;height:54px;border-radius:50%"><div><h2 style="margin:0">' + esc(p.name || 'Perfil') + '</h2>' + (u && u.email ? '<span class="muted" style="font-size:13px">' + esc(u.email) + '</span>' : '') + '</div></div>' +
-        (MV.isKids() ? '' : '<div class="pgrid">' + [['favs', IC.star, 'Favoritos'], ['saved', IC.bookmark, 'Mi lista'], ['history', IC.history, 'Historial']].concat(A && A.dlList ? [['downloads', IC.download, 'Descargas']] : []).concat([['musicMv', IC.music, 'MiVibra Music Store'], ['podcast', IC.mic, 'MiVibra Podcast'], ['books', IC.book, 'Lectura'], ['cursos', IC.play, 'Cursos'], ['utils', IC.grid, 'Utilidades'], ['games', IC.games, 'Juegos']]).concat(MV.adultOk() ? [['adult', IC.adult, 'Adultos']] : []).map(function (x, i) {
+        (MV.isKids() ? '' : '<div class="pgrid">' + [['favs', IC.star, 'Favoritos'], ['saved', IC.bookmark, 'Mi lista'], ['history', IC.history, 'Historial']].concat(A && A.dlList ? [['downloads', IC.download, 'Descargas']] : []).concat([['achievements', IC.trophy, 'Logros']]).concat(A && A.remoteFind && !(MV.device && MV.device.tv) ? [['phoneRemote', IC.phone, 'Control de la TV']] : []).concat(MV.adultOk() ? [['adult', IC.adult, 'Adultos']] : []).map(function (x, i) {
           return '<button class="ptile f" data-act="profGo" data-arg="' + x[0] + '"' + (i ? '' : ' data-autofocus') + '>' + x[1] + '<span>' + x[2] + '</span></button>';
         }).join('') + '</div>') +
         '<div class="menulist">' +

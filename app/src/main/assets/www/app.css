@@ -1790,9 +1790,7 @@ html .qbtn, html .qprof { background: rgba(255,255,255,.06) !important; border: 
 
 /* Barra: accesos solo con ícono */
 .side .navsep { flex: none; width: 1px; height: 26px; margin: auto 6px; background: rgba(255,255,255,.14); }
-.side .nav.ico span { display: none; }
-.side .nav.ico { min-width: 46px; }
-.side .nav.ico .navimg { width: 22px; height: 22px; object-fit: contain; filter: grayscale(1) brightness(1.8); }
+.side .nav.ico .navimg { width: 22px; height: 22px; flex: none; object-fit: contain; filter: grayscale(1) brightness(1.8); }
 .side .nav.ico.on .navimg, .side .nav.ico:focus-visible .navimg, .side .nav.ico.kf .navimg { filter: none; }
 @media (min-width: 761px) { .side .navsep { width: 26px; height: 1px; margin: 8px auto; } }
 html .side .mvpill { display: none !important; }

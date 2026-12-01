@@ -222,7 +222,24 @@
     { id: 'mubi', name: 'MUBI', rx: /\bmubi\b/i },
     { id: 'starz', name: 'Starz', rx: /\bstarz\b/i },
     { id: 'showtime', name: 'Showtime', rx: /showtime/i },
-    { id: 'amc', name: 'AMC+', rx: /\bamc ?\+|amc plus/i }
+    { id: 'amc', name: 'AMC+', rx: /\bamc ?\+|amc plus/i },
+    { id: 'universal', name: 'Universal+', rx: /universal ?(\+|plus)/i },
+    { id: 'lionsgate', name: 'Lionsgate+', rx: /lionsgate/i },
+    { id: 'claro', name: 'Claro video', rx: /claro ?video/i },
+    { id: 'movistar', name: 'Movistar TV', rx: /movistar/i },
+    { id: 'tubi', name: 'Tubi', rx: /\btubi\b/i },
+    { id: 'rakuten', name: 'Rakuten TV', rx: /rakuten/i },
+    { id: 'globoplay', name: 'Globoplay', rx: /globo ?play/i },
+    { id: 'funimation', name: 'Funimation', rx: /funimation/i },
+    { id: 'hidive', name: 'HIDIVE', rx: /\bhidive\b/i },
+    { id: 'atresplayer', name: 'Atresplayer', rx: /atres ?player/i },
+    { id: 'filmin', name: 'Filmin', rx: /\bfilmin\b/i },
+    { id: 'shudder', name: 'Shudder', rx: /\bshudder\b/i },
+    { id: 'britbox', name: 'BritBox', rx: /britbox/i },
+    { id: 'hallmark', name: 'Hallmark', rx: /hallmark/i },
+    { id: 'canela', name: 'Canela.TV', rx: /canela/i },
+    { id: 'pantaya', name: 'Pantaya', rx: /pantaya/i },
+    { id: 'tnt', name: 'TNT Sports', rx: /\btnt ?(sports|series)?\b/i }
   ];
   D.platformOf = function (txt) { var p = D.PLATFORMS.find(function (x) { return x.rx.test(txt); }); return p ? p.id : ''; };
   D.platformName = function (id) { var p = D.PLATFORMS.find(function (x) { return x.id === id; }); return p ? p.name : id; };
