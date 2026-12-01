@@ -808,10 +808,12 @@
     var img = it._bd || '', poster = MV.poster(it) || '';
     var isS = it.type === 'series', prog = MV.progressOf(it.key), saved = MV.savedList ? MV.savedList().some(function (x) { return x.key === it.key; }) : false;
     var name = MV.cleanTitle ? MV.cleanTitle(it.name) || it.name : it.name;
+    // Solo el destacado visible carga sus imágenes (antes los 6 bajaban fondo grande, carátula y logo a la vez)
+    var SRC = on ? 'src' : 'data-ls';
     return '<div class="spot-s' + (on ? ' on' : '') + '" data-i="' + i + '">' +
-      '<div class="spot-bg' + (img ? ' bd' : '') + '" style="--h:' + MV.hue(it.name) + '">' + (img ? '<img src="' + esc(img) + '" alt="" decoding="async">' : '') + '</div>' +
-      '<div class="spot-in">' + (poster ? '<img class="spot-p" src="' + esc(poster) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
-      '<div class="spot-tx">' + (it._logo ? '<img class="spot-logo" src="' + esc(it._logo) + '" alt="' + esc(name) + '" onerror="this.outerHTML=\'<h2>' + esc(name).replace(/'/g, '') + '</h2>\'">' : '<h2>' + esc(name) + '</h2>') +
+      '<div class="spot-bg' + (img ? ' bd' : '') + '" style="--h:' + MV.hue(it.name) + '">' + (img ? '<img ' + SRC + '="' + esc(img) + '" alt="" decoding="async">' : '') + '</div>' +
+      '<div class="spot-in">' + (poster ? '<img class="spot-p" ' + SRC + '="' + esc(poster) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '') +
+      '<div class="spot-tx">' + (it._logo ? '<img class="spot-logo" ' + SRC + '="' + esc(it._logo) + '" alt="' + esc(name) + '" onerror="this.outerHTML=\'<h2>' + esc(name).replace(/'/g, '') + '</h2>\'">' : '<h2>' + esc(name) + '</h2>') +
       '<div class="spot-m">' + (it._rating ? '<span class="st">★ ' + esc(it._rating) + '</span>' : '') + (itemYear(it) ? '<span>' + esc(itemYear(it)) + '</span>' : '') + '<span class="bdg">' + (isS ? 'Serie' : 'Película') + '</span>' + (catOf(it) ? '<span>' + esc(catOf(it)) + '</span>' : '') + '</div>' +
       ((it._plot || it.plot) ? '<p>' + esc(it._plot || it.plot) + '</p>' : '') +
       '<div class="spot-b">' + (isS ? '<button class="sb-play f" data-act="open" data-key="' + esc(it.key) + '">' + IC.play + 'Ver episodios</button>' :
@@ -852,6 +854,7 @@
     var ss = box.querySelectorAll('.spot-s'), ds = box.querySelectorAll('.spot-dot'); if (!ss.length) return;
     SPOT.i = to != null ? +to : (SPOT.i + 1) % ss.length;
     for (var k = 0; k < ss.length; k++) { ss[k].classList.toggle('on', k === SPOT.i); if (ds[k]) ds[k].classList.toggle('on', k === SPOT.i); }
+    [].forEach.call(ss[SPOT.i].querySelectorAll('img[data-ls]'), function (im) { im.src = im.getAttribute('data-ls'); im.removeAttribute('data-ls'); });
   }
   MV.spotGo = spotNext;
   // Deslizar con el dedo a los lados para cambiar de destacado

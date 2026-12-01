@@ -75,7 +75,7 @@
   // Solo los géneros que dice TMDB/MyAnimeList (no los deducidos del nombre de la categoría)
   var GCACHE = MV.load('gcache2', {});
   // Plataforma real de cada título según TMDB (dónde se ve en Colombia por suscripción): manda sobre la categoría de la lista
-  var PCACHE = MV.load('pcache1', {});
+  var PCACHE = MV.load('pcache1', {}), PCN = Object.keys(PCACHE).length;
   MV.provKnown = function (key) { return !!PCACHE[key]; };
   MV.learnProv = function (item, provs) {
     if (!item || !item.key || item.type === 'live' || !provs) return;
@@ -84,8 +84,12 @@
     if (PCACHE[item.key] === (id || '-')) return;
     PCACHE[item.key] = id || '-';
     if (id) item.platform = id;
-    var k = Object.keys(PCACHE); if (k.length > 30000) delete PCACHE[k[0]];
-    clearTimeout(MV._pcT); MV._pcT = setTimeout(function () { MV.save('pcache1', PCACHE); }, 3000);
+    if (++PCN > 12000) { var k = Object.keys(PCACHE); k.slice(0, k.length - 10000).forEach(function (x) { delete PCACHE[x]; }); PCN = 10000; }
+    // Se guarda cuando no estás moviéndote por la app (guardar miles de títulos de golpe trababa la navegación)
+    clearTimeout(MV._pcT); MV._pcT = setTimeout(function sv() {
+      if (Date.now() - (MV._lastKey || 0) < 4000 || Date.now() - (MV._lastTouch || 0) < 4000 || MV.playing) { MV._pcT = setTimeout(sv, 3000); return; }
+      MV.save('pcache1', PCACHE);
+    }, 8000);
   };
   // Edad recomendada aprendida de TMDB (certificación) o MyAnimeList (rating): 0 = todo público, 7 = niños
   var AGES = MV.load('ages', {});
@@ -1827,7 +1831,9 @@
     // Con el Inicio guardado ya pintado, el catálogo grande se lee después de elegir el perfil: leerlo bloqueaba la
     // pantalla de perfiles unos segundos en los TV y el toque para entrar tardaba en responder
     var gate = !homeOk ? Promise.resolve() : new Promise(function (res) {
-      var done = false, go = function () { if (done) return; done = true; setTimeout(res, 900); };
+      // Después de elegir el perfil espera a que dejes de moverte por el Inicio (máx. 10 s): leer el catálogo grande
+      // mientras navegas trababa el paso de un ícono a otro
+      var done = false, t0, go = function () { if (done) return; done = true; t0 = Date.now(); (function w() { var idle = Date.now() - Math.max(MV._lastKey || 0, MV._lastTouch || 0) > 1500; if ((idle && Date.now() - t0 > 900) || Date.now() - t0 > 10000) res(); else setTimeout(w, 300); })(); };
       if (!MV.viewName || MV.viewName() !== 'profiles') return go();
       MV.on('profile', go); setTimeout(go, 20000);
     });
@@ -2758,7 +2764,7 @@
           creator: kind === 'tv' ? (d.created_by || []).map(function (c) { return c.name; }).slice(0, 2).join(', ') : ((d.credits && d.credits.crew) || []).filter(function (c) { return c.job === 'Director'; }).map(function (c) { return c.name; }).slice(0, 2).join(', '),
           seasons: kind === 'tv' ? (d.seasons || []).filter(function (x) { return x.season_number > 0; }).map(function (x) { return { n: x.season_number, eps: x.episode_count || 0, name: x.name || '' }; }) : [],
           poster: d.poster_path ? IMG + 'w500' + d.poster_path : (d.images && d.images.posters && d.images.posters[0] ? IMG + 'w500' + d.images.posters[0].file_path : (r.poster_path ? IMG + 'w500' + r.poster_path : '')),
-          backdrop: d.backdrop_path ? IMG + 'w1280' + d.backdrop_path : '',
+          backdrop: d.backdrop_path ? IMG + (MV.lowMem || (MV.device && MV.device.tv) || innerWidth < 900 ? 'w780' : 'w1280') + d.backdrop_path : '',
           // Plataformas donde se ve por suscripción (Colombia; si no hay datos, México o EE. UU.)
           prov: (function () { var w = (d['watch/providers'] && d['watch/providers'].results) || {}, r = w.CO || w.MX || w.US || {}; return (r.flatrate || []).concat(r.ads || [], r.free || []).map(function (p) { return p.provider_name; }).slice(0, 8); })(),
           // Logo del título (como en las plataformas): primero en español, luego en inglés
