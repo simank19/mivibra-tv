@@ -845,6 +845,19 @@
       clearInterval(SPOT.t); SPOT.t = setInterval(spotNext, 9000);   // vuelve a contar desde que deslizaste
     }, { passive: true });
   })();
+  // ---------- Top 10 de hoy: tarjetas horizontales con el número grande (solo lo que está en tus listas) ----------
+  function top10Row(k, title) {
+    if (MV.isKids()) return '';
+    loadDiscover(false);
+    var arr = (DISC.rows[k] || []).filter(function (t) { return t.have && S.byKey[t.have]; }).slice(0, 10);
+    if (arr.length < 3) return '';
+    return '<section class="row"><h3>' + esc(title) + '</h3><div class="strip t10s">' + arr.map(function (t, i) {
+      var bg = t.backdrop || t.poster;
+      return '<button class="t10 f" data-act="open" data-key="' + esc(t.have) + '" data-fid="t10-' + k + i + '" aria-label="' + (i + 1) + '. ' + esc(t.name) + '">' +
+        '<img src="' + esc(bg) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()"><span class="t10b">TOP 10</span>' +
+        '<span class="t10n">' + (i + 1) + '</span><span class="t10t"><b>' + esc(t.name) + '</b><small>' + esc(t.year || '') + '</small></span></button>';
+    }).join('') + '</div></section>';
+  }
   function vidrioHome(html, live, movies, series, anime, kd, favs, saved, cont) {
     var PC = function (k, n) { return S.partial && S.partial[k] != null ? Math.max(n, S.partial[k]) : n; };
     var p = MV.profile(), ck = clockParts();
@@ -962,7 +975,12 @@
           '<button class="btn ghost sm f" style="align-self:center;flex:0 0 auto" data-act="nav" data-arg="books">Ver todo</button></div></section>' : '';
       }
     };
-    hw.rows.forEach(function (r) { if (r.on && ROWS[r.id]) out += ROWS[r.id](); });
+    var t10done = false;
+    hw.rows.forEach(function (r) {
+      if (r.on && ROWS[r.id]) out += ROWS[r.id]();
+      // Top 10 de hoy (TMDB) con lo que ya tienes, justo después de la primera fila
+      if (!t10done) { t10done = true; out += top10Row('daym', 'Top 10 películas de hoy') + top10Row('dayt', 'Top 10 series de hoy'); }
+    });
     return out;
   }
 
@@ -5185,6 +5203,8 @@
   var DISC = { rows: {}, loading: false, ts: 0, onlyHave: false, idx: null, idxSize: -1 };
   var DISC_ROWS = [
     ['trend', 'Tendencias de la semana', '/trending/all/week', ''],
+    ['daym', 'Top 10 películas de hoy', '/trending/movie/day', ''],
+    ['dayt', 'Top 10 series de hoy', '/trending/tv/day', ''],
     ['now', 'Estrenos en cines', '/movie/now_playing', '&region=CO'],
     ['popm', 'Películas populares', '/movie/popular', '&region=CO'],
     ['popt', 'Series populares', '/tv/popular', ''],
