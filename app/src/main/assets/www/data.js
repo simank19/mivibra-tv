@@ -436,6 +436,10 @@
   // Íconos (trazo, sin emojis)
   var I = function (p, fill) { return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="' + (fill ? 'currentColor' : 'none') + '" stroke="' + (fill ? 'none' : 'currentColor') + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>'; };
   D.ICON = {
+    headphones: I('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>'),
+    party: I('<path d="M4 20l5-14 9 9z"/><path d="M14 4l1 2M19 7l2-1M17 3l-1 2M20 11l1 1"/>'),
+    send: I('<path d="M21 3L3 11l7 2 2 7z"/><path d="M10 13l11-10"/>'),
+    diag: I('<path d="M3 12h4l2-5 4 10 2-5h6"/>'),
     news: I('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h6M7 13h10M7 16h6"/>'),
     sports: I('<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/>'),
     info: I('<path d="M7 17L17 7M9 7h8v8"/>'),

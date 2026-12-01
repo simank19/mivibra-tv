@@ -320,8 +320,7 @@
       if (D.isNovelaTitle(MV.norm(o.name), gt) || (o.orig && D.isNovelaTitle(MV.norm(o.orig), gt))) { o.novela = true; o.novelaAuto = false; o.novelaTitle = true; }
     }
     o.platform = D.platformOf(o.group || '') || (o.st && o.src ? D.platformOf(o.src) : '') || (o.type !== 'live' ? D.platformOf(o.name || '') : '');
-    // Todo el anime sin plataforma va a Crunchyroll
-    if (o.anime && !o.platform && o.type !== 'live') o.platform = 'crunchyroll';
+    // (Antes todo el anime iba a Crunchyroll; ahora en Crunchyroll solo lo que es de Crunchyroll y el resto queda en Anime)
     if (o.platform === 'viki' && !o.anime) o.kdrama = o.kdrama || /drama|corea|korea/i.test(g);
     // Documental solo si la categoría lo dice claramente (no "Ciencia ficción", "Historia" o "Animales fantásticos")
     o.doc = (RX.doc.test(o.group || '') && !RX.notDoc.test(o.group || '')) || /\bdocumental\b|\bdocumentary\b/i.test(o.name || '');
@@ -2062,6 +2061,8 @@
   MV.chunked = chunked;
   function derive(items, partial) {
     if (!partial) S.partial = null;
+    // Catálogos guardados de antes: el anime que no es de Crunchyroll deja de figurar como Crunchyroll
+    for (var di = 0; di < items.length; di++) { var x = items[di]; if (x.platform === 'crunchyroll' && x.anime && !/crunchy/i.test((x.group || '') + ' ' + (x.src || '') + ' ' + (x.name || ''))) x.platform = ''; }
     S.live = items.filter(function (i) { return i.type === 'live'; });
     S.live.forEach(function (i) { if (i.cands) applyProbe(i); });
     // Las novelas van en su propia sección (no se mezclan con Películas ni Series)

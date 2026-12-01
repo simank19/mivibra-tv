@@ -226,6 +226,12 @@
     var who = h === a ? (e.state === 'in' ? 'Van empatados' : 'Empataron') : (e.state === 'in' ? (h > a ? e.teams[0].name : e.teams[1].name) + ' gana' : (h > a ? e.teams[0].name : e.teams[1].name) + ' ganó');
     return who + ' ' + Math.max(h, a) + '-' + Math.min(h, a) + (e.state === 'in' ? ' · ' + (e.detail || '') : ' · Final');
   }
+  // Partido de dos equipos: escudos a los lados y marcador grande al centro
+  function vsRow(e) {
+    var col = function (t) { return '<div class="vs-t">' + (t.logo ? '<img src="' + esc(t.logo) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">' : '<i></i>') + '<b>' + (isFavTeam(t.full) || isFavTeam(t.name) ? '★ ' : '') + esc(t.name) + '</b></div>'; };
+    var mid = e.state === 'pre' ? '<span class="vs-time">' + esc(MV.fmtTime(e.start)) + '</span>' : '<span class="vs-sc">' + esc(e.teams[0].score || 0) + '<i></i>' + esc(e.teams[1].score || 0) + '</span>';
+    return '<div class="sp-vs">' + col(e.teams[0]) + mid + col(e.teams[1]) + '</div>';
+  }
   function teamRow(e, t) { return '<div class="sp-t">' + (t.logo ? '<img src="' + esc(t.logo) + '" alt="" loading="lazy" onerror="this.remove()">' : '<i></i>') + '<b>' + (isFavTeam(t.full) || isFavTeam(t.name) ? '★ ' : '') + esc(t.name) + '</b>' + (e.state !== 'pre' ? '<span>' + esc(t.score) + '</span>' : '') + '</div>'; }
   function card(e) {
     var ch = e.stream ? null : channelFor(e);
@@ -234,8 +240,8 @@
       : e.tv.length ? '<span class="muted">TV: ' + esc(e.tv.slice(0, 3).join(', ')) + '</span>' : '<span class="muted">Buscar en tus canales</span>';
     return '<button class="spcard f" ' + actFor(e) + ' data-fid="sp-' + e.uid + '">' +
       '<div class="sp-h">' + badge + '<small>' + esc(e.lg) + '</small>' + (rems()[e.uid] ? '<em class="sp-bell" title="Aviso activado">🔔</em>' : '') + '</div>' +
-      (e.teams.length ? teamRow(e, e.teams[0]) + teamRow(e, e.teams[1]) : '<div class="sp-t"><b>' + esc(e.name) + '</b></div>') +
-      '<p>' + esc(line(e)) + '</p><div class="sp-ch">' + chHtml + '</div></button>';
+      (e.teams.length === 2 ? vsRow(e) : e.teams.length ? teamRow(e, e.teams[0]) + teamRow(e, e.teams[1]) : '<div class="sp-t"><b>' + esc(e.name) + '</b></div>') +
+      '<p>' + esc(e.state === 'pre' ? line(e) : (e.detail || (e.state === 'post' ? 'Final' : ''))) + '</p><div class="sp-ch">' + chHtml + '</div></button>';
   }
   // Marcador junto al canal: qué partido en juego (o por empezar en 30 min) está pasando cada canal de deportes
   var CHM = { ts: -1, at: 0, m: {}, tried: 0 };
@@ -306,7 +312,8 @@
   function inCat(e, c) { return c === 'all' || (c === 'fav' ? isFav(e) : e.cat === c); }
   MV.VIEWS.sports = function () {
     setTimeout(function () { fetchAll(!DATA.ts || Date.now() - fullAt > 10 * 60e3).then(paintView); }, 30);
-    return MV.topHtml('Deportes', '<button class="pill f" data-act="sportSettings">Ajustes</button>') + '<div id="sportsView">' + viewHtml() + '</div>';
+    // Los partidos van dentro de En vivo (pestañas Canales · Partidos · Guía)
+    return MV.topHtml('En vivo', (MV.tvTabs ? MV.tvTabs('sports') : '') + '<button class="pill f" data-act="sportSettings">Ajustes</button>') + '<div id="sportsView">' + viewHtml() + '</div>';
   };
   function viewHtml() {
     var evs = DATA.events, counts = {};

@@ -149,10 +149,10 @@
   /** Qué botón del menú se ilumina: la Guía es parte de En vivo y YouTube, Música, Radio, Navegador y Juegos de Utilidades. */
   var UTILS = [['youtube', 'YouTube', 'yt', 'Videos, tendencias y búsqueda'], ['music', 'Música', 'music', 'MiVibra Music Store, YouTube Music y tu música'], ['podcast', 'MiVibra Podcast', 'mic', 'Escucha y graba con tu avatar'], ['radio', 'Radio', 'radio', 'Emisoras de Colombia y el mundo'], ['browser', 'Navegador', 'globe', 'Con bloqueador de anuncios'], ['games', 'Juegos', 'games', 'Consolas clásicas y ports'], ['books', 'Lectura', 'book', 'Mangas, cómics, libros y revistas'], ['cursos', 'Cursos', 'play', 'Cursos en video, con tu avance'], ['telegram', 'Mi Telegram', 'chat', 'Películas y series de tus canales']];
   function navOwner(name) {
-    if (name === 'guide') return 'live';
+    if (name === 'guide' || name === 'sports') return 'live';
     if (name === 'adult') return MV.adultOk() ? 'adult' : 'utils';
-    if (name === 'streams' || name === 'webvids' || name === 'webseries') return 'utils';
-    if (UTILS.some(function (u) { return u[0] === name; })) return 'utils';
+    if (name === 'streams' || name === 'webvids' || name === 'webseries') return name;
+    if (UTILS.some(function (u) { return u[0] === name; })) return name;
     return name;
   }
   function allNavItems() {
@@ -162,6 +162,20 @@
       ['docs', 'Documentales', IC.doc],
       ['settings', 'Ajustes', IC.settings]
     ];
+  }
+  /** Accesos directos solo con ícono al final de la barra (antes estaban en Utilidades) */
+  function navTools() {
+    if (MV.isKids()) return '';
+    var img = function (f) { return '<img class="navimg" src="img/brands/' + f + '" alt="">'; };
+    var T = [['nav', 'music', IC.music, 'MiVibra Music Store'], ['nav', 'books', IC.book, 'Lectura'], ['nav', 'games', IC.games, 'Juegos'], ['nav', 'browser', IC.globe, 'Navegador'],
+      ['nav', 'podcast', IC.mic, 'MiVibra Podcast'], ['navAudiobooks', '', IC.headphones, 'Audiolibros'], ['nav', 'radio', IC.radio, 'Radio'], ['nav', 'cursos', IC.play, 'Cursos'],
+      ['adultOpen', '', IC.lock, '+18'], ['openStreams', 'twitch', img('twitch.svg'), 'Twitch'], ['openStreams', 'kick', img('kick.svg'), 'Kick'], ['nav', 'youtube', IC.yt, 'YouTube'],
+      ['openDiag', '', IC.diag, 'Diagnóstico'], ['nav', 'telegram', IC.send, 'Mi Telegram'], ['nav', 'party', IC.party, 'Fiesta']];
+    var cur = view.name;
+    return '<span class="navsep" aria-hidden="true"></span>' + T.map(function (t) {
+      var on = t[0] === 'nav' && cur === t[1];
+      return '<button class="nav ico f' + (on ? ' on' : '') + '" data-act="' + t[0] + '"' + (t[1] ? ' data-arg="' + t[1] + '"' : '') + ' data-fid="nt-' + (t[1] || t[0]) + '" aria-label="' + t[3] + '" title="' + t[3] + '">' + t[2] + '</button>';
+    }).join('');
   }
   /** Menú en el orden que eligió el superadministrador (Inicio siempre primero y Ajustes siempre al final). */
   function navItems() {
@@ -208,12 +222,12 @@
         '<img class="logo" src="img/isotipo.svg" alt="MiVibra TV">' +
         navItems().map(function (n) {
           return '<button class="nav f' + (navOwner(view.name) === n[0] ? ' on' : '') + '" data-act="nav" data-arg="' + n[0] + '" data-fid="nav-' + n[0] + '">' + n[2] + '<span>' + n[1] + '</span></button>';
-        }).join('') +
+        }).join('') + navTools() +
         '</nav>';
       // Botones flotantes arriba en todas las pestañas: Buscar, Favoritos, Historial y Perfil
       var q = function (id, icon, label) { return '<button class="qbtn f' + (navOwner(view.name) === id ? ' on' : '') + '" data-act="nav" data-arg="' + id + '" data-fid="q-' + id + '" aria-label="' + label + '" title="' + label + '">' + icon + '</button>'; };
       // Arriba quedan solo Avisos, Descubrir y Buscar; Utilidades, Favoritos, Mi lista, Descargas e Historial pasan al menú del perfil
-      var quick = '<div class="qbar">' + MV.updBell() + (MV.isKids() ? '' : q('discover', IC.compass, 'Descubrir')) + q('search', IC.search, 'Buscar') +
+      var quick = '<div class="qbar">' + MV.updBell() + q('search', IC.search, 'Buscar') +
         (p ? '<button class="qprof f' + (view.name === 'settings' ? ' on' : '') + '" data-act="' + (MV.isKids() ? 'go' : 'profMenu') + '" data-arg="profiles" data-fid="q-prof" aria-label="Perfil y ajustes"><img class="avatar" src="' + esc(MV.avatarOf(p.avatar)) + '" alt=""><span>' + esc(p.name) + '</span></button>' : '') + '</div>';
       app.innerHTML = IMGH('<div class="shell">' + side + '<main class="main">' + quick + '<div class="view-in' + (still ? ' still' : '') + '">' + body + '</div></main></div>');
     }
@@ -888,6 +902,9 @@
     out += '<div class="vmodes">' + HMODES.map(function (m) {
       return '<button class="vmode f" data-act="homeMode" data-arg="' + m[0] + '"><span class="ic">' + m[1] + '</span><span class="tx"><b>' + m[2] + '</b><small>' + m[3] + '</small></span></button>';
     }).join('') + '</div>';
+    // (Sin el canal que se reproducía solo ni los recuadros: el Inicio queda con el destacado y las filas)
+    var hw = hwGet();
+    if (false) {
     out += '<div class="vmain">';
     if (heroIt && heroIt.yt) {
       var yv = heroIt.v, ym = Math.floor(heroIt.t / 60), ys = heroIt.t % 60;
@@ -925,7 +942,7 @@
     }
     var c0 = cont.find(function (c) { return c.dur > 0; }), it0 = c0 && MV.resolve(c0);
     // fotos al lado de deportes y la hora (estos dos más pequeños, uno encima del otro)
-    var hw = hwGet();
+    hw = hwGet();
     var phT = hw.side.fotos && MV.photoTile && !MV.isKids() ? MV.photoTile() : '';
     var spT = hw.side.deportes && MV.sportsMini ? MV.sportsMini() : '', ckT = hw.side.hora ? clockTile() : '';
     out += '<div class="vside">' + (phT || spT || ckT ? '<div class="vtiles' + (phT ? ' wph' : '') + '">' + phT + (phT ? '<div class="vstack">' : '') + spT + ckT + (phT ? '</div>' : '') + '</div>' : '');
@@ -946,6 +963,7 @@
         '<button class="vall f" data-act="nav" data-arg="movies">' + IC.movie + 'Elegir una película</button></section>';
     }
     out += homeWidgets() + '</div></div>';
+    }
     // Filas del Inicio en el orden y con las que elegiste en «Personalizar el Inicio»
     var ROWS = {
       suggest: function () {
@@ -1184,7 +1202,7 @@
   }
   VIEWS.home.after = function () {
     if (MV.isKids()) return;
-    setTimeout(heroPreview, PV.on ? 0 : 500);
+    MV._heroIt = null;   // ya no hay canal reproduciéndose en el Inicio
   };
   /* Canal en vivo del recuadro grande del Inicio. En Android lo reproduce un reproductor nativo puesto encima
      (abre .ts y HLS como el reproductor principal); en PC y TV web, un <video>. Si no abre, queda el logo. */
@@ -1636,7 +1654,7 @@
   function platformCounts0() {
     var m = {};
     // Crunchyroll reúne todo el anime (también el que viene marcado de otra plataforma)
-    MV.visible(S.items).forEach(function (i) { if (i.type === 'live') return; if (i.platform) m[i.platform] = (m[i.platform] || 0) + 1; if (i.anime && i.platform !== 'crunchyroll') m.crunchyroll = (m.crunchyroll || 0) + 1; });
+    MV.visible(S.items).forEach(function (i) { if (i.type === 'live') return; if (i.platform) m[i.platform] = (m[i.platform] || 0) + 1; });
     return D.PLATFORMS.filter(function (p) { return m[p.id]; }).map(function (p) { return { id: p.id, name: p.name, count: m[p.id] }; });
   }
   // Logos de las plataformas (colección Logos Apps, MIT): fondo de la tarjeta y si el logo va en sus colores o en blanco
@@ -1669,7 +1687,7 @@
   VIEWS.platforms = function (id) {
     if (!S.lists.some(MV.listOn)) return top('Plataformas') + emptyLists();
     if (id) {
-      var items = S.items.filter(function (i) { return (i.platform === id || (id === 'crunchyroll' && i.anime)) && i.type !== 'live'; });
+      var items = S.items.filter(function (i) { return i.platform === id && i.type !== 'live'; });
       return '<div class="top"><button class="iconbtn f" data-act="back" aria-label="Volver">' + IC.back + '</button></div>' + catalogView('pl-' + id, D.platformName(id), items);
     }
     var list = platformCounts();
@@ -4396,6 +4414,7 @@
     expGenre: function (v) { EXP.genre = v; limits.explore = 60; keepPlace(); },
     expYear: function (v) { EXP.year = v; limits.explore = 60; keepPlace(); },
     expSort: function (v) { EXP.sort = v; limits.explore = 60; keepPlace(); },
+    navAudiobooks: function () { MV.go('podcast'); setTimeout(function () { if (MV.ACT.pcTab) MV.ACT.pcTab('lv'); }, 60); },
     devBad: function () { DEVBAD = !DEVBAD; MV.rerender(); },
     lsDiscard: function () {
       var pd = MV.acct.listsPending && MV.acct.listsPending(); if (!pd) return;
@@ -6083,8 +6102,9 @@
     };
   })();
 
+  MV.tvTabs = function (c) { return tvTabs(c); };
   function tvTabs(cur) {
-    return '<div class="seg sortseg">' + [['live', 'Canales'], ['guide', 'Guía']].map(function (t) { return '<button class="chip f' + (cur === t[0] ? ' on' : '') + '" data-act="nav" data-arg="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    return '<div class="seg sortseg">' + [['live', 'Canales'], ['sports', 'Partidos'], ['guide', 'Guía']].map(function (t) { return '<button class="chip f' + (cur === t[0] ? ' on' : '') + '" data-act="nav" data-arg="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
   }
   // ---------- Utilidades ----------
   MV.remoteTab = function () { setTab = 'remote'; };
@@ -6355,9 +6375,9 @@
     var diag = t('openDiag', '', IC.settings, MV.device.desktop ? 'Soporte MiVibra PC' : MV.device.tv ? 'Soporte MiVibra · TV box' : 'Diagnóstico MiVibra', MV.device.desktop ? 'Diagnóstico, limpieza y optimización' : 'Revisa y mejora tu equipo', 'diag');
     return top('Utilidades') +
       sec('Música y audio', [u('music'), u('podcast'), u('radio')]) +
-      sec('Videos y en vivo', [u('youtube'), t('nav', 'party', IC.chat || IC.play, 'Fiesta', MV.party && MV.party.on ? 'Sala ' + MV.party.code + ' · ver juntos' : 'Ver juntos con amigos, chat y voz', 'party'), t('nav', 'streams', IC.play, 'Twitch y Kick', 'Transmisiones en vivo aquí mismo', 'streams'), t('nav', 'sports', IC.sports || IC.trophy, 'Deportes', 'Partidos de hoy y mañana, tus equipos', 'sports'), u('telegram'), t('nav', 'webvids', IC.globe, 'Mis páginas', 'Videos de tus páginas web', 'webvids')]) +
+      sec('Videos y en vivo', [u('youtube'), t('nav', 'party', IC.chat || IC.play, 'Fiesta', MV.party && MV.party.on ? 'Sala ' + MV.party.code + ' · ver juntos' : 'Ver juntos con amigos, chat y voz', 'party'), t('nav', 'streams', IC.play, 'Twitch y Kick', 'Transmisiones en vivo aquí mismo', 'streams'), u('telegram')]) +
       sec('Juegos, lectura y cursos', [u('games'), u('books'), u('cursos'), t('nav', 'achievements', IC.trophy, 'Logros', MV.ach ? 'Nivel ' + MV.ach.level().n + ' · ' + MV.ach.level().title : 'Tu nivel y medallas', 'ach')]) +
-      sec('Herramientas', [t('nav', 'photos', IC.image, 'Fotos', 'Galería, USB, Drive, MEGA o el celular', 'photos'), u('browser'),
+      sec('Herramientas', [u('browser'),
         A && A.remoteFind && !(MV.device && MV.device.tv) ? t('nav', 'phoneRemote', IC.phone, 'Control de la TV', 'Usa este celular como control', 'phremote') : '',
         t('go', 'settings', IC.phone, 'Celular como control', 'Control remoto y mando de juegos', 'remote', ' onclick="MV.remoteTab&&MV.remoteTab()"'),
         diag, t('adultOpen', '', IC.lock, '+18', MV.adultOk() ? 'Desbloqueado' : 'Protegido con PIN', 'adult')]);
