@@ -1505,15 +1505,34 @@
   }
   var CAT_TOP = 10, viewMode = MV.load('viewMode', {}), rowLimit = {};
   /** Vista por filas: una fila por categoría (como Inicio), con "Ver todo" que abre la categoría completa. */
-  function catRows(vkey, list, kind) {
+  // Las agrupaciones (categorías, estrenos, años, Óscar…) se calculan una vez por catálogo: antes se recorría
+  // todo el catálogo en cada redibujo y entrar a Películas tardaba varios segundos en TV
+  var CRM = {};
+  function crData(vkey, list) {
+    var sig = list.length + '|' + (list[0] && list[0].key) + '|' + (list[list.length - 1] && list[list.length - 1].key) + '|' + (list[list.length >> 1] && list[list.length >> 1].key) + '|' + MV._catVer + '|' + S.pid;
+    var m = CRM[vkey]; if (m && (m.list === list || m.sig === sig)) return m;
     var by = {}, order = [];
     list.forEach(function (i) { var c = catOf(i); if (!by[c]) { by[c] = []; order.push(c); } by[c].push(i); });
     order.sort(function (a, b) { return by[b].length - by[a].length; });
-    if (by['Otras']) { order.splice(order.indexOf('Otras'), 1); order.push('Otras'); }   // "Otras" al final
+    if (by['Otras']) { order.splice(order.indexOf('Otras'), 1); order.push('Otras'); }
+    var yr = {}, thisYear = new Date().getFullYear();
+    list.forEach(function (i) { var y = +itemYear(i); if (y >= 1900 && y <= thisYear + 1) (yr[y] = yr[y] || []).push(i); });
+    var oscBy = { p: [], a: [], i: [], o: [] };
+    list.forEach(function (i) { if (i.type !== 'movie') return; var c = isOscar(i); if (c) oscBy[c].push(i); });
+    Object.keys(oscBy).forEach(function (k) { oscBy[k].sort(function (a, b) { return (+itemYear(b) || 0) - (+itemYear(a) || 0); }); });
+    m = CRM[vkey] = { list: list, sig: sig, by: by, order: order,
+      est: vkey !== 'anime' ? list.filter(isEstreno).sort(byRelease) : [],
+      recent: list.filter(function (i) { return i.added; }).sort(function (a, b) { return (b.added || 0) - (a.added || 0); }).slice(0, 20),
+      yr: yr, years: Object.keys(yr).map(Number).filter(function (y) { return yr[y].length >= 3; }).sort(function (a, b) { return b - a; }),
+      oscBy: oscBy, top: list.filter(function (i) { return +i.rating >= 7; }).sort(function (a, b) { return (+b.rating || 0) - (+a.rating || 0); }).slice(0, 20) };
+    return m;
+  }
+  function catRows(vkey, list, kind) {
+    var G = crData(vkey, list), by = G.by, order = G.order;
     var html = '', K = kind || 'poster';
     // Estrenos siempre primero (se actualiza solo: lo del año actual y el anterior, lo más nuevo arriba)
     if (vkey !== 'anime') {
-      var est = list.filter(isEstreno).sort(byRelease);
+      var est = G.est;
       if (est.length >= 3) html += '<section class="row"><h3>Estrenos <small>' + est.length + '</small></h3><div class="strip">' +
         est.slice(0, 24).map(function (it, i) { return card(it, K, i); }).join('') +
         (est.length > 24 ? '<button class="card poster f seeall" data-act="cat" data-arg="Estrenos" data-v="' + vkey + '"><div class="th"><b>Ver todo ›</b><span>' + est.length + ' títulos</span></div></button>' : '') + '</div></section>';
@@ -1526,11 +1545,9 @@
         (air.length > 6 ? '<button class="card poster f seeall" data-act="animeMode" data-arg="airing"><div class="th"><b>Ver todo ›</b><span>' + air.length + ' en emisión</span></div></button>' : '') + '</div></section>';
     }
     // Lo más nuevo arriba: agregados recientemente y luego una fila por año (2026, 2025, 2024…)
-    var recent = list.filter(function (i) { return i.added; }).sort(function (a, b) { return (b.added || 0) - (a.added || 0); }).slice(0, 20);
+    var recent = G.recent;
     if (recent.length >= 6) html += row('Agregados recientemente', recent, K);
-    var yr = {}, thisYear = new Date().getFullYear();
-    list.forEach(function (i) { var y = +itemYear(i); if (y >= 1900 && y <= thisYear + 1) (yr[y] = yr[y] || []).push(i); });
-    var years = Object.keys(yr).map(Number).filter(function (y) { return yr[y].length >= 3; }).sort(function (a, b) { return b - a; });
+    var yr = G.yr, years = G.years;
     var ylim = rowLimit[vkey + ':y'] || 6;
     var ylabel = vkey === 'movies' ? 'Películas ' : vkey === 'series' ? 'Series ' : vkey === 'anime' ? 'Anime ' : '';
     years.slice(0, ylim).forEach(function (y) {
@@ -1541,13 +1558,12 @@
     });
     if (years.length > ylim) html += '<button class="btn ghost more f" data-act="moreRows" data-arg="' + vkey + ':y">Ver más años (' + (years.length - ylim) + ')</button>';
     // Ganadoras del Óscar (solo películas), una fila por premio
-    var oscBy = { p: [], a: [], i: [], o: [] };
-    list.forEach(function (i) { if (i.type !== 'movie') return; var c = isOscar(i); if (c) oscBy[c].push(i); });
+    var oscBy = G.oscBy;
     [['p', 'Óscar a Mejor película'], ['a', 'Óscar a Mejor película animada'], ['i', 'Óscar a Mejor película internacional'], ['o', 'Otras ganadoras del Óscar']].forEach(function (r) {
-      var arr = oscBy[r[0]].sort(function (a, b) { return (+itemYear(b) || 0) - (+itemYear(a) || 0); });
+      var arr = oscBy[r[0]];
       if (arr.length) html += row(r[1], arr.slice(0, 30), K, arr.length + '');
     });
-    var top = list.filter(function (i) { return +i.rating >= 7; }).sort(function (a, b) { return (+b.rating || 0) - (+a.rating || 0); }).slice(0, 20);
+    var top = G.top;
     if (top.length >= 6) html += row('Mejor calificadas', top, K);
     var lim = rowLimit[vkey] || 14;
     order.slice(0, lim).forEach(function (c) {

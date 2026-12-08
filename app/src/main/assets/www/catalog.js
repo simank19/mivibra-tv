@@ -377,7 +377,9 @@
     var res = [], seriesMap = {};
     var streams = entries.filter(function (e) { return !VIDEO_EXT.test(e.url || '') && !/\/(movie|series)\//i.test(e.url || ''); }).length;
     var liveList = entries.length > 0 && streams / entries.length >= 0.6;
-    entries.forEach(function (e) {
+    // En pedazos (cede el control cada ~24 ms): con listas de cientos de miles, hacerlo de un golpe congelaba
+    // la app varios segundos en TV (al agregar, quitar o encender una lista)
+    return chunked([entries], function (e) {
       var t = classify(e, liveList);
       if (t === 'episode') {
         var m = e.name.match(RX.episode) || [], sn, tn = null;
@@ -397,8 +399,7 @@
       } else {
         res.push(tags({ key: 'live:' + (e.tvg ? e.tvg.toLowerCase() : MV.norm(e.name)), type: 'live', name: e.name, logo: e.logo, group: e.group, tvg: e.tvg, tc: e.country, num: e.num, url: e.url, ua: e.ua, ref: e.ref, list: list.id }));
       }
-    });
-    return res;
+    }).then(function () { return res; });
   }
 
   // ---------- Xtream Codes ----------
