@@ -163,34 +163,72 @@ object NatLoader {
         for (i in 0 until a.length()) a.optJSONObject(i)?.let { m[it.optString("category_id")] = it.optString("category_name") }; m
     } catch (_: Exception) { emptyMap() }
 
+    /** Para que la pantalla muestre lo que ya llegó mientras se lee el resto */
+    @Volatile var onPart: (() -> Unit)? = null
+
     private fun xtream(db: NatDb, list: String, l: JSONObject, progress: (String) -> Unit, lname: String) {
         val host = l.optString("host").trimEnd('/'); val u = l.optString("user"); val p = l.optString("pass")
         if (host.isBlank() || u.isBlank()) throw Exception("faltan servidor o usuario")
+        db.setMeta("epgurl:$list", "$host/xmltv.php?username=" + enc(u) + "&password=" + enc(p))
         val parts = listOf(
             Triple("get_live_categories", "get_live_streams", NatDb.LIVE),
             Triple("get_vod_categories", "get_vod_streams", NatDb.MOVIE),
             Triple("get_series_categories", "get_series", NatDb.SERIES))
-        // Se baja todo primero: si algo falla, el catálogo anterior sigue intacto
-        val data = parts.map { (ca, st, kind) -> progress("$lname: leyendo " + when (kind) { 0 -> "canales"; 1 -> "películas"; else -> "series" } + "…"); Triple(cats(host, u, p, ca), JSONArray(api(host, u, p, st)), kind) }
-        db.clearList(list)
-        db.setMeta("epgurl:$list", "$host/xmltv.php?username=" + enc(u) + "&password=" + enc(p))
-        val w = db.writer(); var ord = 0
-        try {
-            for ((cm, arr, kind) in data) {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val grp = cm[o.optString("category_id")] ?: "Otros"
-                    ord++
-                    when (kind) {
-                        NatDb.LIVE -> { val id = o.optString("stream_id"); w.item("$list:l:$id", kind, o.optString("name"), grp, o.optString("stream_icon"), "$host/live/$u/$p/$id.m3u8", list, ord, "", o.optString("epg_channel_id").takeIf { it != "null" }.orEmpty()) }
-                        NatDb.MOVIE -> { val id = o.optString("stream_id"); val ext = o.optString("container_extension").ifBlank { "mp4" }
-                            w.item("$list:m:$id", kind, o.optString("name"), grp, o.optString("stream_icon"), "$host/movie/$u/$p/$id.$ext", list, ord) }
-                        else -> { val id = o.optString("series_id"); w.item("$list:x:$id", kind, o.optString("name"), grp, o.optString("cover"), "", list, ord, JSONObject().put("xt", id).toString()) }
+        var ord = 0; var failed = 0
+        for ((ca, st, kind) in parts) {
+            val what = when (kind) { 0 -> "canales"; 1 -> "películas"; else -> "series" }
+            progress("$lname: leyendo $what…")
+            val cm = cats(host, u, p, ca)
+            // Se lee título por título (sin cargar la respuesta entera en memoria: hay servidores con 100.000 títulos)
+            val c = try { Net.open(host + "/player_api.php?username=" + enc(u) + "&password=" + enc(p) + "&action=" + st, timeoutMs = 60000) } catch (e: Exception) { failed++; continue }
+            try {
+                if (c.responseCode >= 400) { failed++; continue }
+                val tmp = "$list~$kind"
+                db.clearList(tmp)
+                val w = db.writer(); var n = 0
+                try {
+                    val r = android.util.JsonReader(java.io.InputStreamReader(c.inputStream, Charsets.UTF_8))
+                    r.isLenient = true
+                    if (r.peek() != android.util.JsonToken.BEGIN_ARRAY) { r.close(); w.done(); failed++; continue }
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        val o = readObj(r) ?: continue
+                        val grp = cm[o["category_id"]] ?: "Otros"
+                        ord++; n++
+                        when (kind) {
+                            NatDb.LIVE -> { val id = o["stream_id"].orEmpty(); w.item("$list:l:$id", kind, o["name"].orEmpty(), grp, o["stream_icon"].orEmpty(), "$host/live/$u/$p/$id.m3u8", tmp, ord, "", o["epg_channel_id"]?.takeIf { it != "null" }.orEmpty()) }
+                            NatDb.MOVIE -> { val id = o["stream_id"].orEmpty(); val ext = o["container_extension"].orEmpty().ifBlank { "mp4" }
+                                w.item("$list:m:$id", kind, o["name"].orEmpty(), grp, o["stream_icon"].orEmpty(), "$host/movie/$u/$p/$id.$ext", tmp, ord) }
+                            else -> { val id = o["series_id"].orEmpty(); w.item("$list:x:$id", kind, o["name"].orEmpty(), grp, o["cover"].orEmpty(), "", tmp, ord, JSONObject().put("xt", id).toString()) }
+                        }
+                        if (n % 5000 == 0) progress("$lname: ${"%,d".format(n)} $what…")
                     }
-                }
+                    w.done()
+                } catch (e: Exception) { w.fail(); db.clearList(tmp); failed++; continue }
+                // Llegó completa: reemplaza lo anterior de ese tipo y se ve de una vez
+                db.replaceKind(list, tmp, kind)
+                onPart?.invoke()
+            } finally { c.disconnect() }
+        }
+        if (failed == parts.size) throw Exception("el servidor no respondió")
+    }
+
+    /** Un objeto del JSON como texto plano (números y textos), sin armar árboles en memoria */
+    private fun readObj(r: android.util.JsonReader): Map<String, String>? {
+        if (r.peek() != android.util.JsonToken.BEGIN_OBJECT) { r.skipValue(); return null }
+        val m = HashMap<String, String>(16)
+        r.beginObject()
+        while (r.hasNext()) {
+            val k = r.nextName()
+            when (r.peek()) {
+                android.util.JsonToken.STRING, android.util.JsonToken.NUMBER -> m[k] = r.nextString()
+                android.util.JsonToken.BOOLEAN -> m[k] = r.nextBoolean().toString()
+                android.util.JsonToken.NULL -> { r.nextNull() }
+                else -> r.skipValue()
             }
-            w.done()
-        } catch (e: Exception) { w.fail(); throw e }
+        }
+        r.endObject()
+        return m
     }
 
     /** Capítulos de una serie: de la base (M3U) o del servidor (Xtream). */

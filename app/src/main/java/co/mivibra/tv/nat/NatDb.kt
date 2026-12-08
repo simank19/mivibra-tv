@@ -91,6 +91,17 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         } finally { db.endTransaction() }
     }
 
+    /** Cambia lo de un tipo (canales, películas o series) de una lista por lo recién leído */
+    fun replaceKind(list: String, tmp: String, kind: Int) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("items", "list=? AND kind=?", arrayOf(list, kind.toString()))
+            db.execSQL("UPDATE items SET list=? WHERE list=?", arrayOf(list, tmp))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
     /** Guarda en bloques (una transacción por bloque: rápido y sin llenar la memoria). */
     class Writer(private val db: SQLiteDatabase) {
         private var n = 0

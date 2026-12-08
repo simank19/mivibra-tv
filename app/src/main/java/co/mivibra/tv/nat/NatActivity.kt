@@ -116,7 +116,11 @@ private fun NatApp(onClose: () -> Unit) {
     fun reload(force: Boolean) {
         scope.launch {
             loading = "Preparando…"
+            // Lo primero que llega ya se muestra (no espera a que terminen todas las listas)
+            var first = true
+            NatLoader.onPart = { scope.launch { if (first) { first = false; ver++ } } }
             errors = withContext(Dispatchers.IO) { NatLoader.load(ctx, force) { t -> scope.launch { loading = t } } }
+            NatLoader.onPart = null
             loading = ""; ver++
             // La guía va después, sin apurar: las filas ya se pueden usar
             if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } }; ver++ }
@@ -186,15 +190,16 @@ private fun TopBar(tab: Int, onTab: (Int) -> Unit, onReload: () -> Unit, onClose
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun Pill(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var foc by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = modifier.padding(end = 8.dp),
+        modifier = modifier.padding(end = 8.dp).onFocusChanged { foc = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) Color(0x33FFFFFF) else Color.Transparent,
             contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f)
-    ) { Text(text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+    ) { Text(text, color = if (foc) Color.Black else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
 }
 
 // ---------------- Inicio: filas por categoría (cada fila se lee de la base solo cuando aparece) ----------------
