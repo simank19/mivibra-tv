@@ -209,6 +209,11 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun tgChats(id: String) = tgc(id, "chats")
     @JavascriptInterface fun tgChatFiles(id: String, chatId: String, from: String, limit: Int, kind: String, query: String) = tgc(id, "chatFiles", chatId, from, limit, kind, query)
     @JavascriptInterface fun tgSearch(id: String, query: String, offset: String, kind: String) = tgc(id, "search", query, offset, kind)
+    /** Abre la versión nativa (Compose for TV) con las listas encendidas */
+    @JavascriptInterface fun openNative(listsJson: String) {
+        co.mivibra.tv.nat.NatLoader.saveLists(a, listsJson)
+        a.runOnUiThread { a.startActivity(android.content.Intent(a, co.mivibra.tv.nat.NatActivity::class.java)) }
+    }
     @JavascriptInterface fun tgPublic(id: String, username: String) = tgc(id, "public", username)
     @JavascriptInterface fun tgInvite(id: String, hash: String, chatId: String) = tgc(id, "invite", hash, chatId)
     @JavascriptInterface fun tgHistory(id: String, chatId: String, max: Int) = tgc(id, "history", chatId, max)

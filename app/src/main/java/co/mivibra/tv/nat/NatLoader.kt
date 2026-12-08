@@ -1,0 +1,166 @@
+package co.mivibra.tv.nat
+
+import android.content.Context
+import co.mivibra.tv.Net
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+/**
+ * Lee las listas del usuario directo en Kotlin (M3U y Xtream) y las guarda en la base nativa.
+ * Se lee línea por línea: una lista de 100.000 canales no se carga entera en memoria.
+ */
+object NatLoader {
+    private const val MAX_AGE = 12 * 3600_000L
+
+    /** Listas que manda la app (solo las encendidas). Se guardan para abrir la versión nativa sin la app web. */
+    fun saveLists(ctx: Context, json: String) { ctx.getSharedPreferences("nat", 0).edit().putString("lists", json).apply() }
+    fun lists(ctx: Context): JSONArray = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
+
+    fun needsLoad(ctx: Context): Boolean {
+        val db = NatDb.get(ctx); val ls = lists(ctx)
+        for (i in 0 until ls.length()) {
+            val l = ls.optJSONObject(i) ?: continue
+            val ts = db.meta("ts:" + key(l))?.toLongOrNull() ?: 0L
+            if (System.currentTimeMillis() - ts > MAX_AGE) return true
+        }
+        return false
+    }
+
+    private fun key(l: JSONObject) = l.optString("id").ifBlank { l.optString("url").ifBlank { l.optString("host") + l.optString("user") } }
+
+    /** Carga las listas viejas o nuevas. progress(texto). Devuelve los errores por lista. */
+    fun load(ctx: Context, force: Boolean, progress: (String) -> Unit): List<String> {
+        val db = NatDb.get(ctx); val ls = lists(ctx); val errs = ArrayList<String>()
+        for (i in 0 until ls.length()) {
+            val l = ls.optJSONObject(i) ?: continue
+            val k = key(l); val name = l.optString("name").ifBlank { "Lista ${i + 1}" }
+            val ts = db.meta("ts:$k")?.toLongOrNull() ?: 0L
+            if (!force && System.currentTimeMillis() - ts < MAX_AGE) continue
+            progress("Cargando $name…")
+            try {
+                when (l.optString("type")) {
+                    "xtream" -> xtream(db, k, l, progress, name)
+                    "", "m3u", "url", "file" -> m3u(db, k, l.optString("url"), progress, name)
+                    else -> { errs.add("$name: este tipo de lista (" + l.optString("type") + ") todavía solo se abre en la versión normal"); continue }
+                }
+                db.setMeta("ts:$k", System.currentTimeMillis().toString())
+            } catch (e: Exception) { errs.add(name + ": " + (e.message ?: "no se pudo leer")) }
+        }
+        return errs
+    }
+
+    // ---------------- M3U ----------------
+    private val ATTR = Regex("([a-zA-Z-]+)=\"([^\"]*)\"")
+    private val SXE = Regex("(?i)^(.*?)[\\s._-]*S(\\d{1,2})[\\s._-]*E(\\d{1,4})")
+
+    private fun kindOf(url: String, grp: String, name: String): Int {
+        val u = url.lowercase(); val g = norm(grp)
+        if ("/series/" in u || SXE.containsMatchIn(name) || Regex("\\b(series?|temporada|season|novelas?|anime)\\b").containsMatchIn(g)) return NatDb.SERIES
+        if ("/movie/" in u || Regex("\\.(mp4|mkv|avi|mov)(\\?|$)").containsMatchIn(u) || Regex("\\b(peliculas?|movies?|films?|cine|vod)\\b").containsMatchIn(g)) return NatDb.MOVIE
+        return NatDb.LIVE
+    }
+
+    private fun m3u(db: NatDb, list: String, url: String, progress: (String) -> Unit, lname: String) {
+        if (url.isBlank()) throw Exception("la lista no tiene enlace")
+        val c = Net.open(url, timeoutMs = 30000)
+        val code = c.responseCode
+        if (code >= 400) throw Exception("el servidor respondió $code")
+        db.clearList(list)
+        val w = db.writer(); var ord = 0
+        val seriesSeen = HashSet<String>()
+        try {
+            BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8), 64 * 1024).use { r ->
+                var inf: String? = null
+                while (true) {
+                    val line = r.readLine() ?: break
+                    val t = line.trim()
+                    if (t.startsWith("#EXTINF", true)) { inf = t; continue }
+                    if (t.isEmpty() || t.startsWith("#")) continue
+                    val head = inf ?: continue; inf = null
+                    val attrs = HashMap<String, String>(); ATTR.findAll(head).forEach { attrs[it.groupValues[1].lowercase()] = it.groupValues[2] }
+                    val name = head.substringAfterLast(',').trim().ifBlank { attrs["tvg-name"] ?: "Sin nombre" }
+                    val grp = attrs["group-title"].orEmpty().ifBlank { "Otros" }
+                    val logo = attrs["tvg-logo"].orEmpty()
+                    val kind = kindOf(t, grp, name)
+                    ord++
+                    if (kind == NatDb.SERIES) {
+                        val m = SXE.find(name)
+                        val show = (m?.groupValues?.get(1)?.trim()?.ifBlank { null } ?: name).trim()
+                        val sid = list + ":s:" + norm(show)
+                        if (seriesSeen.add(sid)) w.item(sid, NatDb.SERIES, show, grp, logo, "", list, ord)
+                        w.ep(sid, m?.groupValues?.get(2)?.toIntOrNull() ?: 1, m?.groupValues?.get(3)?.toIntOrNull() ?: ord, name, t, logo)
+                    } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, t, list, ord)
+                    if (ord % 5000 == 0) progress("$lname: ${"%,d".format(ord)} títulos…")
+                }
+            }
+            w.done()
+        } catch (e: Exception) { w.fail(); throw e } finally { c.disconnect() }
+    }
+
+    // ---------------- Xtream ----------------
+    private fun api(host: String, u: String, p: String, action: String, extra: String = ""): String {
+        val c = Net.open(host.trimEnd('/') + "/player_api.php?username=" + enc(u) + "&password=" + enc(p) + "&action=" + action + extra, timeoutMs = 45000)
+        try { if (c.responseCode >= 400) throw Exception("el servidor respondió " + c.responseCode); return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+    }
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    private fun cats(host: String, u: String, p: String, action: String): Map<String, String> = try {
+        val a = JSONArray(api(host, u, p, action)); val m = HashMap<String, String>()
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { m[it.optString("category_id")] = it.optString("category_name") }; m
+    } catch (_: Exception) { emptyMap() }
+
+    private fun xtream(db: NatDb, list: String, l: JSONObject, progress: (String) -> Unit, lname: String) {
+        val host = l.optString("host").trimEnd('/'); val u = l.optString("user"); val p = l.optString("pass")
+        if (host.isBlank() || u.isBlank()) throw Exception("faltan servidor o usuario")
+        val parts = listOf(
+            Triple("get_live_categories", "get_live_streams", NatDb.LIVE),
+            Triple("get_vod_categories", "get_vod_streams", NatDb.MOVIE),
+            Triple("get_series_categories", "get_series", NatDb.SERIES))
+        // Se baja todo primero: si algo falla, el catálogo anterior sigue intacto
+        val data = parts.map { (ca, st, kind) -> progress("$lname: leyendo " + when (kind) { 0 -> "canales"; 1 -> "películas"; else -> "series" } + "…"); Triple(cats(host, u, p, ca), JSONArray(api(host, u, p, st)), kind) }
+        db.clearList(list)
+        val w = db.writer(); var ord = 0
+        try {
+            for ((cm, arr, kind) in data) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val grp = cm[o.optString("category_id")] ?: "Otros"
+                    ord++
+                    when (kind) {
+                        NatDb.LIVE -> { val id = o.optString("stream_id"); w.item("$list:l:$id", kind, o.optString("name"), grp, o.optString("stream_icon"), "$host/live/$u/$p/$id.m3u8", list, ord) }
+                        NatDb.MOVIE -> { val id = o.optString("stream_id"); val ext = o.optString("container_extension").ifBlank { "mp4" }
+                            w.item("$list:m:$id", kind, o.optString("name"), grp, o.optString("stream_icon"), "$host/movie/$u/$p/$id.$ext", list, ord) }
+                        else -> { val id = o.optString("series_id"); w.item("$list:x:$id", kind, o.optString("name"), grp, o.optString("cover"), "", list, ord, JSONObject().put("xt", id).toString()) }
+                    }
+                }
+            }
+            w.done()
+        } catch (e: Exception) { w.fail(); throw e }
+    }
+
+    /** Capítulos de una serie: de la base (M3U) o del servidor (Xtream). */
+    fun episodes(ctx: Context, item: NatDb.Item): List<NatDb.Ep> {
+        val db = NatDb.get(ctx)
+        val xt = try { JSONObject(item.extra).optString("xt") } catch (_: Exception) { "" }
+        if (xt.isBlank()) return db.episodes(item.id)
+        val ls = lists(ctx); var l: JSONObject? = null
+        for (i in 0 until ls.length()) { val o = ls.optJSONObject(i) ?: continue; if (key(o) == item.list) { l = o; break } }
+        l ?: return emptyList()
+        val host = l.optString("host").trimEnd('/'); val u = l.optString("user"); val p = l.optString("pass")
+        val o = JSONObject(api(host, u, p, "get_series_info", "&series_id=$xt"))
+        val eps = o.optJSONObject("episodes") ?: return emptyList()
+        val out = ArrayList<NatDb.Ep>()
+        eps.keys().forEach { s ->
+            val arr = eps.optJSONArray(s) ?: return@forEach
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val ext = e.optString("container_extension").ifBlank { "mp4" }
+                out.add(NatDb.Ep(s.toIntOrNull() ?: 1, e.optInt("episode_num", i + 1), e.optString("title"), "$host/series/$u/$p/" + e.optString("id") + ".$ext",
+                    e.optJSONObject("info")?.optString("movie_image").orEmpty()))
+            }
+        }
+        return out.sortedWith(compareBy({ it.season }, { it.ep }))
+    }
+}
