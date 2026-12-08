@@ -287,6 +287,20 @@
   MV.setPerfMode = function (m) { MV.save('perfMode', m); if (m === 'auto') MV.save('perfMeasured', null); };
   // Medición real: en los primeros segundos (y al moverse por la app) se cuentan cuadros por segundo.
   // Si el equipo no llega a ~24 fps en modo automático, baja un nivel y lo recuerda para la próxima vez.
+  // Registro de congelamientos: si la app deja de responder más de 1,5 s se anota qué pantalla era y qué se tocó
+  // antes (Utilidades › Trabas registradas). Sirve para encontrar la causa exacta en cada equipo.
+  (function () {
+    var last = Date.now();
+    setInterval(function () {
+      var now = Date.now(), gap = now - last - 500; last = now;
+      if (gap < 1500 || document.hidden) return;
+      try {
+        var l = JSON.parse(localStorage.getItem('mv:freezes') || '[]');
+        l.unshift({ at: now, ms: gap, v: MV.viewName ? MV.viewName() : '', a: MV._lastAct || '', play: !!MV.playing });
+        localStorage.setItem('mv:freezes', JSON.stringify(l.slice(0, 40)));
+      } catch (e) {}
+    }, 500);
+  })();
   MV.perfProbe = function () {
     if (MV.perfMode !== 'auto' || MV.perf === 'low' || !window.requestAnimationFrame) return;
     var frames = 0, slow = 0, start = 0, last = 0;

@@ -7,15 +7,23 @@
   if (!MV || !MV.VIEWS) return;
   var esc = MV.esc || function (s) { return String(s); };
   var KIND = { libro: 'Libro', manga: 'Manga', manhwa: 'Manhwa', comic: 'Cómic', revista: 'Revista' };
-  var cat = 'Todas', F = null, Q = '';
+  var cat = 'Todas', F = null, Q = '', SEL = null, LIM = 150, LASTLIST = [];
 
   function isAdmin() { return !!(MV.acct && MV.acct.isAdmin && MV.acct.isAdmin()); }
   var RAWS = null;
   function keep(l) { if (l !== RAWS) { RAWS = l; MV.save('librosExtra', l); } return l; }
+  // Libros que acabas de eliminar: no se muestran aunque la nube todavía no haya confirmado el borrado
+  var GONE = MV.load('lbGone', {}) || {}, GONEF = { src: null, out: null };
+  function noGone(l) {
+    var ks = Object.keys(GONE); if (!ks.length) return l;
+    if (GONEF.src === l && GONEF.n === ks.length) return GONEF.out;
+    var out = l.filter(function (b) { return !GONE[b.id]; });
+    GONEF = { src: l, n: ks.length, out: out }; return out;
+  }
   function raw() {
     // primero lo último que llegó de la nube (aunque el resto de la configuración aún no haya cargado)
-    var p = MV.acct && MV.acct.partItems && MV.acct.partItems('libros'); if (p) return keep(p);
-    var c = MV.acct && MV.acct.config; if (c && c.librosExtra) return keep(c.librosExtra); return MV.load('librosExtra', []) || []; }
+    var p = MV.acct && MV.acct.partItems && MV.acct.partItems('libros'); if (p) return keep(noGone(p));
+    var c = MV.acct && MV.acct.config; if (c && c.librosExtra) return keep(noGone(c.librosExtra)); return noGone(MV.load('librosExtra', []) || []); }
   function byId(id) { return raw().filter(function (b) { return b.id === id; })[0]; }
   function saved() { return MV.load('libreriaSaved', {}) || {}; }
   var BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -137,7 +145,8 @@
       (isAdmin() && all.length ? '<p class="muted" style="margin:0 0 12px"><b>' + all.length.toLocaleString('es') + (all.length === 1 ? ' libro' : ' libros') + '</b> en MiVibra eBook Store · solo tú ves este número</p>' : '') +
       (Q && isAdmin() ? '<p class="muted" style="margin:0 0 12px">' + (list.length ? list.length + (list.length === 1 ? ' libro' : ' libros') + ' para “' + esc(Q) + '”' : '') + '</p>' : '') +
       (MV.flt ? MV.flt.bar('lib') : '') + (isAdmin() && MV.flt && MV.flt.active('lib') ? '<p class="muted" style="margin:-6px 0 12px">' + list.length + (list.length === 1 ? ' libro' : ' libros') + '</p>' : '') +
-      (list.length ? '<div class="lb-grid">' + list.map(function (b) { return '<div class="lb-wrap"><button class="lb-card f" data-act="lbOpen" data-arg="' + esc(b.id) + '">' + cover(b) + '<span>' + esc(b.autor || KIND[b.tipo] || '') + '</span></button>' + (isAdmin() ? '<button class="td-del lb-del f" data-act="lbRemove" data-arg="' + esc(b.id) + '" aria-label="Eliminar de la Librería">✕</button>' : '') + '</div>'; }).join('') + '</div>'
+      (isAdmin() && all.length ? (SEL ? '<div class="lb-selbar"><b><span id="lbSelN">' + Object.keys(SEL).length + '</span> seleccionados</b><button class="btn ghost sm f" data-act="lbPickAll">Seleccionar los visibles</button><button class="btn ghost sm f" data-act="lbPickNone">Ninguno</button><button class="btn sm f danger" data-act="lbDelSel">Eliminar</button><button class="btn ghost sm f" data-act="lbSelect">Cancelar</button></div>' : '<div class="lb-selbar off"><button class="btn ghost sm f" data-act="lbSelect">Seleccionar varios</button></div>') : '') +
+      (list.length ? '<div class="lb-grid">' + (LASTLIST = list).slice(0, LIM).map(function (b) { return '<div class="lb-wrap"><button class="lb-card f' + (SEL && SEL[b.id] ? ' picked' : '') + '" data-act="' + (SEL ? 'lbPick' : 'lbOpen') + '" data-arg="' + esc(b.id) + '">' + cover(b) + '<span>' + esc(b.autor || KIND[b.tipo] || '') + '</span></button>' + (isAdmin() && !SEL ? '<button class="td-del lb-del f" data-act="lbRemove" data-arg="' + esc(b.id) + '" aria-label="Eliminar de la Librería">✕</button>' : '') + '</div>'; }).join('') + '</div>' + (list.length > LIM ? '<div class="btns" style="justify-content:center;margin:16px 0"><button class="btn ghost f" data-act="lbMore">Ver más (' + (list.length - LIM).toLocaleString('es') + ' restantes)</button></div>' : '')
         : Q ? '<p class="muted">No encontré “' + esc(Q) + '” en la Librería.</p>' : MV.flt && MV.flt.active('lib') ? '<p class="muted">Ningún libro con esos filtros.</p>' : '<p class="muted">' + (isAdmin() ? 'Todavía no hay libros. Toca «Publicar libro» para agregar el primero: lo verán todos tus usuarios.' : 'Pronto habrá libros aquí.') + '</p>');
   };
 
@@ -219,10 +228,24 @@
     lbTgGo: function () { tgGo(); },
     lbTgBg: function () { tgBg = true; MV.closeModal(true); MV.toast('Sigo leyendo el canal en segundo plano: míralo en Ajustes › Mis cargas', 3500); }
   });
-  function publish(list, msg) {
-    if (!MV.acct || !MV.acct.push) { MV.toast('Inicia sesión con la cuenta de superadministrador'); return; }
-    MV.acct.push({ librosExtra: list }).then(function () { if (MV.acct.pushError) return; if (MV.acct.config) MV.acct.config.librosExtra = list; MV.save('librosExtra', list); MV.toast(msg, 3500); MV.rerender(); });
+  // Se guarda de a una vez: si eliminas varios seguidos, cada guardado espera al anterior (antes se pisaban y la app se trababa)
+  var pubQ = Promise.resolve();
+  function publish(list, msg, shrink) {
+    if (!MV.acct || !MV.acct.push) { MV.toast('Inicia sesión con la cuenta de superadministrador'); return Promise.resolve(); }
+    return (pubQ = pubQ.then(function () {
+      if (shrink) MV.acct.allowShrink = true;
+      return MV.acct.push({ librosExtra: noGone(list) }).then(function () {
+        MV.acct.allowShrink = false;
+        if (MV.acct.pushError) return;
+        var l = noGone(list);
+        if (MV.acct.config) MV.acct.config.librosExtra = l; MV.save('librosExtra', l);
+        // ya se guardó en la nube: lo borrado deja de necesitar el filtro local
+        GONE = {}; MV.save('lbGone', GONE);
+        MV.toast(msg, 3500); MV.rerender();
+      }, function () { MV.acct.allowShrink = false; });
+    }));
   }
+  function forget(ids) { ids.forEach(function (id) { GONE[id] = 1; }); MV.save('lbGone', GONE); GONEF = { src: null }; }
 
   /** Superadministrador: busca portada e información de los libros publicados que no la tienen, despacio, y la guarda para todos */
   var filling = false;
@@ -430,7 +453,20 @@
     lbNew: function () { form(null); },
     lbEdit: function (id) { var b = byId(id); if (b) { MV.closeModal(true); form(b); } },
     lbKind: function (k) { readForm(); F.tipo = k; MV.closeModal(true); form(); },
-    lbRemove: function (id) { var b = byId(id); if (!b) return; MV.confirm('¿Eliminar «' + b.nombre + '» de la Librería?', 'Deja de aparecer para todos.', 'Eliminar').then(function (ok) { if (ok) { MV.closeModal(true); publish(raw().filter(function (x) { return x.id !== id; }), 'Se eliminó de la Librería'); } }); },
+    lbRemove: function (id) { var b = byId(id); if (!b) return; MV.confirm('¿Eliminar «' + b.nombre + '» de la Librería?', 'Deja de aparecer para todos.', 'Eliminar').then(function (ok) { if (ok) { MV.closeModal(true); forget([id]); MV.rerender(); publish(raw(), 'Se eliminó de la Librería'); } }); },
+    // Eliminar varios a la vez
+    lbSelect: function () { SEL = SEL ? null : {}; MV.rerender(); },
+    lbPick: function (id, el) { if (!SEL) return; if (SEL[id]) delete SEL[id]; else SEL[id] = 1; if (el) el.classList.toggle('picked', !!SEL[id]); var c = document.getElementById('lbSelN'); if (c) c.textContent = Object.keys(SEL).length; },
+    lbPickAll: function () { if (!SEL) return; LASTLIST.slice(0, LIM).forEach(function (b) { SEL[b.id] = 1; }); MV.rerender(); },
+    lbPickNone: function () { if (SEL) { SEL = {}; MV.rerender(); } },
+    lbDelSel: function () {
+      var ids = SEL ? Object.keys(SEL) : []; if (!ids.length) return MV.toast('Toca los libros que quieres eliminar');
+      MV.confirm('¿Eliminar ' + ids.length + (ids.length === 1 ? ' libro' : ' libros') + ' de la Librería?', 'Dejan de aparecer para todos.', 'Eliminar').then(function (ok) {
+        if (!ok) return; forget(ids); SEL = null; MV.rerender();
+        publish(raw(), ids.length + (ids.length === 1 ? ' libro eliminado' : ' libros eliminados'), true);
+      });
+    },
+    lbMore: function () { LIM += 150; MV.rerender(); },
     lbSaveForm: function () {
       readForm(); var b = F;
       if (!b.nombre || !/^https?:\/\//.test(b.url || '')) return MV.toast('Escribe el título y un enlace que empiece por https://', 4000);

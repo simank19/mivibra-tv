@@ -81,7 +81,7 @@
   }
   // Cada tienda puede tener miles de elementos: se reparte en varios documentos de menos de 1 MB
   // (app/tienda con los primeros y la cuenta de pedazos; app/tienda-1, app/tienda-2… con el resto).
-  var chunkData = {}, chunkUnsub = {};
+  var chunkData = {}, chunkUnsub = {}, chunkRev = {};
   function listenParts() {
     Object.keys(PARTS).forEach(function (f) {
       var n = PARTS[f]; if (partUnsub[n]) return;
@@ -89,17 +89,17 @@
       partUnsub[n] = partDoc(n).onSnapshot(function (snap) {
         var d = snap.exists ? snap.data() || {} : null;
         if (!d || !Array.isArray(d.items)) { partState[n] = 'none'; mergeParts(); MV.emit('acct'); return; }
-        var k = Math.max(1, +d.chunks || 1), parts = chunkData[n] = chunkData[n] || [];
-        parts.length = k; parts[0] = d.items;
+        var k = Math.max(1, +d.chunks || 1), parts = chunkData[n] = chunkData[n] || [], revs = chunkRev[n] = chunkRev[n] || [];
+        parts.length = k; parts[0] = d.items; revs[0] = d.rev || 0;
         (chunkUnsub[n] || []).slice(k).forEach(function (u) { if (u) u(); });
         chunkUnsub[n] = (chunkUnsub[n] || []).slice(0, k);
         var done = function () {
-          for (var i = 0; i < k; i++) if (!parts[i]) return;
+          for (var i = 0; i < k; i++) if (!parts[i] || (revs[0] && revs[i] !== revs[0])) return;
           partState[n] = 'ok'; partData[n] = [].concat.apply([], parts.slice(0, k)); mergeParts(); MV.emit('acct');
         };
         for (var i = 1; i < k; i++) (function (i) {
           if (chunkUnsub[n][i]) return;
-          chunkUnsub[n][i] = partDoc(n + '-' + i).onSnapshot(function (cs) { parts[i] = cs.exists && Array.isArray((cs.data() || {}).items) ? cs.data().items : []; done(); }, function () { parts[i] = []; done(); });
+          chunkUnsub[n][i] = partDoc(n + '-' + i).onSnapshot(function (cs) { var cd = cs.exists ? cs.data() || {} : {}; parts[i] = Array.isArray(cd.items) ? cd.items : []; revs[i] = cd.rev || 0; done(); }, function () { parts[i] = []; revs[i] = revs[0]; done(); });
         })(i);
         done();
       }, function (e) {
@@ -114,10 +114,12 @@
     items = JSON.parse(JSON.stringify(items));
     var chunks = [[]], size = 0;
     items.forEach(function (it) { var l = JSON.stringify(it).length + 1; if (size + l > 700000 && chunks[chunks.length - 1].length) { chunks.push([]); size = 0; } chunks[chunks.length - 1].push(it); size += l; });
-    var old = (chunkData[n] || []).length || 1, rest = [];
-    for (var i = 1; i < chunks.length; i++) rest.push(partDoc(n + '-' + i).set({ items: chunks[i], updatedAt: Date.now(), by: by }));
+    var old = (chunkData[n] || []).length || 1, rest = [], rev = Date.now();
+    // Todos los pedazos llevan la misma marca: así nunca se mezclan pedazos viejos y nuevos (antes, al borrar,
+    // un libro podía "volver a aparecer" porque se juntaba el pedazo nuevo con uno viejo)
+    for (var i = 1; i < chunks.length; i++) rest.push(partDoc(n + '-' + i).set({ items: chunks[i], updatedAt: rev, rev: rev, by: by }));
     return Promise.all(rest).then(function () {
-      return partDoc(n).set({ items: chunks[0], chunks: chunks.length, updatedAt: Date.now(), by: by });
+      return partDoc(n).set({ items: chunks[0], chunks: chunks.length, updatedAt: rev, rev: rev, by: by });
     }).then(function () {
       for (var j = chunks.length; j < old; j++) partDoc(n + '-' + j).delete().catch(function () {});
     });

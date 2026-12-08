@@ -1804,3 +1804,11 @@ html .side .mvpill { display: none !important; }
 
 /* Desplazamiento más liviano: las filas no arrastran el scroll de la página */
 .strip { overscroll-behavior-x: contain; }
+
+/* eBook Store: eliminar varios */
+.lb-selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.lb-selbar.off { background: none; padding: 0; }
+.lb-selbar .danger { background: #e5484d; color: #fff; border-color: transparent; }
+.lb-card.picked { outline: 3px solid var(--accent); outline-offset: 2px; }
+.lb-card.picked::after { content: '✓'; position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 900; }
+.lb-card { position: relative; }

@@ -4188,7 +4188,7 @@
     profMenu: function () {
       var p = MV.profile() || {}, u = MV.acct && MV.acct.user ? MV.acct.user() : null;
       MV.modal('<div style="display:flex;gap:14px;align-items:center;margin-bottom:14px"><img class="avatar" src="' + esc(MV.avatarOf(p.avatar)) + '" alt="" style="width:54px;height:54px;border-radius:50%"><div><h2 style="margin:0">' + esc(p.name || 'Perfil') + '</h2>' + (u && u.email ? '<span class="muted" style="font-size:13px">' + esc(u.email) + '</span>' : '') + '</div></div>' +
-        (MV.isKids() ? '' : '<div class="pgrid">' + [['favs', IC.star, 'Favoritos'], ['saved', IC.bookmark, 'Mi lista'], ['history', IC.history, 'Historial']].concat(A && A.dlList ? [['downloads', IC.download, 'Descargas']] : []).concat([['achievements', IC.trophy, 'Logros']]).concat(A && A.remoteFind && !(MV.device && MV.device.tv) ? [['phoneRemote', IC.phone, 'Control de la TV']] : []).concat(MV.adultOk() ? [['adult', IC.adult, 'Adultos']] : []).map(function (x, i) {
+        (MV.isKids() ? '' : '<div class="pgrid">' + [['favs', IC.star, 'Favoritos'], ['saved', IC.bookmark, 'Mi lista'], ['history', IC.history, 'Historial']].concat(A && A.dlList ? [['downloads', IC.download, 'Descargas']] : []).concat([['achievements', IC.trophy, 'Logros']]).concat(A && A.remoteFind && !(MV.device && MV.device.tv) ? [['phoneRemote', IC.phone, 'Control de la TV']] : []).concat(MV.adultOk() ? [['adult', IC.adult, 'Adultos']] : []).concat((MV.load('freezes', []) || []).length ? [['freezeLog', IC.diag, 'Trabas']] : []).map(function (x, i) {
           return '<button class="ptile f" data-act="profGo" data-arg="' + x[0] + '"' + (i ? '' : ' data-autofocus') + '>' + x[1] + '<span>' + x[2] + '</span></button>';
         }).join('') + '</div>') +
         '<div class="menulist">' +
@@ -4197,7 +4197,7 @@
         (u ? '<button class="line f" data-act="loginOut">' + IC.lock + '<div class="t"><b>Cerrar sesión</b><span>Salir de ' + esc(u.email || 'tu cuenta') + ' en este equipo</span></div></button>' : '') +
         '</div><div class="btns"><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
     },
-    profGo: function (v) { MV.closeModal(true); stack = []; if (v === 'musicMv') { MUSIC.tab = 'mivibra'; MUSIC.lq = ''; v = 'music'; } MV.go(v, null, { replace: true }); },
+    profGo: function (v) { if (v === 'freezeLog') return ACT.freezeLog(); MV.closeModal(true); stack = []; if (v === 'musicMv') { MUSIC.tab = 'mivibra'; MUSIC.lq = ''; v = 'music'; } MV.go(v, null, { replace: true }); },
     hintGo: function () { MV.closeModal(); },
     smartNow: function () { smart = 'now'; query = ''; var i = document.getElementById('searchIn'); if (i) i.value = ''; if (SMART.now && Date.now() - SMART.now.ts > 3 * 3600e3) delete SMART.now; showResults(); var c = document.querySelector('#stypes .chip.on'); if (c) c.focus(); },
     smartSoon: function () { smart = 'soon'; query = ''; var i = document.getElementById('searchIn'); if (i) i.value = ''; if (SMART.soon && Date.now() - SMART.soon.ts > 3 * 3600e3) delete SMART.soon; showResults(); var c = document.querySelector('#stypes .chip.on'); if (c) c.focus(); },
@@ -4531,6 +4531,13 @@
     auPrev: function () { AU.prev(); },
     auStop: function () { AU.stop(); if (view.name === 'radio' || view.name === 'music') MV.rerender(); },
     openApp: function (k) { openApp(k); },
+    freezeLog: function () {
+      var l = MV.load('freezes', []) || [];
+      var txt = l.map(function (f) { return new Date(f.at).toLocaleString('es') + ' · ' + (f.ms / 1000).toFixed(1) + ' s · pantalla: ' + (f.v || '?') + (f.a ? ' · después de: ' + f.a : '') + (f.play ? ' · con video' : ''); }).join('\n');
+      MV.modal('<h2>Trabas registradas</h2><p class="muted">Cada vez que la app dejó de responder más de 1,5 s. Copia esta lista y mándamela para encontrar la causa.</p><textarea class="in f" readonly style="width:100%;height:260px;font-size:12px">' + esc(txt || 'Ninguna') + '</textarea><div class="btns"><button class="btn f" data-act="freezeCopy">Copiar</button><button class="btn ghost f" data-act="freezeClear">Borrar lista</button><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
+    },
+    freezeCopy: function () { var t = document.querySelector('.modal textarea'); if (t) { t.select(); try { navigator.clipboard.writeText(t.value); } catch (e) { document.execCommand('copy'); } MV.toast('Copiado'); } },
+    freezeClear: function () { MV.save('freezes', []); MV.closeModal(true); MV.rerender(); },
     openDiag: function () { if (AU.current()) AU.stop(); if (A && A.openDiag) A.openDiag(); else MV.toast('Disponible en la app instalada'); },
     ytResume: function () {
       if (MV.ytPlayer.isOpen()) { if (MV.ytPlayer.isMini()) MV.ytPlayer.act('max'); MV.ytPlayer.act('toggle'); return; }
@@ -5257,7 +5264,7 @@
 
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
-    var fn = ACT[el.dataset.act]; if (!fn) return;
+    var fn = ACT[el.dataset.act]; if (!fn) return; MV._lastAct = el.dataset.act;
     e.preventDefault(); fn(el.dataset.arg, el);
   });
 
@@ -6427,7 +6434,8 @@
     function t(act, arg, ic, name, sub, fid, extra) { return '<button class="utile glass f" data-act="' + act + '"' + (arg ? ' data-arg="' + arg + '"' : '') + ' data-fid="u-' + fid + '"' + (extra || '') + ' style="animation-delay:' + (n++) * 0.03 + 's"><span class="uic">' + ic + '</span><span class="ut"><b>' + name + '</b><span>' + sub + '</span></span></button>'; }
     function u(id) { var x = U[id]; return x ? t('nav', x[0], IC[x[2]], x[1], x[3], x[0]) : ''; }
     function sec(title, tiles) { tiles = tiles.filter(Boolean); return tiles.length ? '<h3 class="usec">' + title + '</h3><div class="utilgrid">' + tiles.join('') + '</div>' : ''; }
-    var diag = t('openDiag', '', IC.settings, MV.device.desktop ? 'Soporte MiVibra PC' : MV.device.tv ? 'Soporte MiVibra · TV box' : 'Diagnóstico MiVibra', MV.device.desktop ? 'Diagnóstico, limpieza y optimización' : 'Revisa y mejora tu equipo', 'diag');
+    var frz = (MV.load('freezes', []) || []).length;
+    var diag = (frz ? t('freezeLog', '', IC.diag, 'Trabas registradas', frz + ' veces la app dejó de responder · mándame esta lista', 'frz') : '') + t('openDiag', '', IC.settings, MV.device.desktop ? 'Soporte MiVibra PC' : MV.device.tv ? 'Soporte MiVibra · TV box' : 'Diagnóstico MiVibra', MV.device.desktop ? 'Diagnóstico, limpieza y optimización' : 'Revisa y mejora tu equipo', 'diag');
     return top('Utilidades') +
       sec('Música y audio', [u('music'), u('podcast'), u('radio')]) +
       sec('Videos y en vivo', [u('youtube'), t('nav', 'party', IC.chat || IC.play, 'Fiesta', MV.party && MV.party.on ? 'Sala ' + MV.party.code + ' · ver juntos' : 'Ver juntos con amigos, chat y voz', 'party'), t('nav', 'streams', IC.play, 'Twitch y Kick', 'Transmisiones en vivo aquí mismo', 'streams'), u('telegram')]) +

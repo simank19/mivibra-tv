@@ -40,6 +40,7 @@
     saveCode() { try { localStorage.setItem('mv-link', JSON.stringify({ code: this.code, at: Date.now() })); } catch (e) {} },
     open(status) {
       if (status) this.status = status;
+      addCamButton();
       if (this.peer) return;
       if (!window.Peer) { this.status('No se pudo cargar la conexión. Revisa internet.', false); return; }
       this.tries = this.tries || 0;
@@ -99,9 +100,71 @@
       this.lm = d.l; this.rx = P.rx; this.ts = P.ts;
       for (const f of this.listeners) try { f(d.l, P.ts, d, P.slot); } catch (e) { console.error(e); }
     },
+    // ---- Cámara de este mismo equipo (PC o portátil con webcam): ve el cuerpo aquí mismo, sin celular ----
+    local: null,
+    async localCam(btn) {
+      if (this.local) { this.stopLocal(); return; }
+      const say = (t) => { if (btn) btn.textContent = t; };
+      try {
+        say('Encendiendo la cámara…');
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }, audio: false });
+        const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = stream; await v.play();
+        v.className = 'mvh-selfcam'; document.body.appendChild(v);
+        say('Cargando detección del cuerpo…');
+        const M = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+        const files = await M.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+        const opts = (d, q) => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_' + q + '/float16/1/pose_landmarker_' + q + '.task', delegate: d }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.55 });
+        let lmk; try { lmk = await M.PoseLandmarker.createFromOptions(files, opts('GPU', 'full')); } catch (e) { lmk = await M.PoseLandmarker.createFromOptions(files, opts('CPU', 'lite')); }
+        const slot = this.players.findIndex((p) => !p); if (slot < 0) throw new Error('Ya hay 4 jugadores');
+        const P = { conn: { open: true, send() {}, close() {} }, slot, lm: null, ts: 0, rx: 0, paused: false, color: COLORS[slot], local: true };
+        this.players[slot] = P; this.on = true;
+        const KEEP = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 7, 8, 19, 20, 21, 22, 31, 32];
+        const L = this.local = { stream, v, lmk, P, run: true, last: 0 };
+        const loop = () => {
+          if (!L.run) return;
+          requestAnimationFrame(loop);
+          const now = performance.now(); if (now - L.last < 30 || v.readyState < 2) return; L.last = now;
+          let r; try { r = lmk.detectForVideo(v, now); } catch (e) { return; }
+          const lm = r.landmarks && r.landmarks[0], wl = r.worldLandmarks && r.worldLandmarks[0];
+          // espejado como la cámara frontal del celular: tu derecha es la derecha del avatar
+          this.data(lm ? { t: 'p', v: 2, ts: Math.round(now), m: 1, l: KEEP.map((i) => [1 - lm[i].x, lm[i].y, lm[i].visibility]), w: wl ? KEEP.map((i) => [-wl[i].x, wl[i].y, wl[i].z]) : undefined } : { t: 'p', l: null }, P);
+        };
+        loop();
+        say('Usando la cámara de este equipo · tocar para apagarla');
+        this.status('¡Cámara de este equipo lista! Levanta la mano para usar el menú', true);
+        if (this.onChange) this.onChange();
+      } catch (e) {
+        this.stopLocal();
+        const m = e && e.name === 'NotAllowedError' ? 'Permiso de cámara negado' : e && e.name === 'NotFoundError' ? 'No se encontró una cámara' : e && e.name === 'NotReadableError' ? 'La cámara está en uso por otro programa' : 'No se pudo usar la cámara' + (e && e.message ? ': ' + e.message : '');
+        say(m + ' · tocar para reintentar'); this.status(m, false);
+      }
+    },
+    stopLocal() {
+      const L = this.local; this.local = null; if (!L) return;
+      L.run = false; try { L.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} try { L.v.remove(); } catch (e) {} try { L.lmk && L.lmk.close(); } catch (e) {}
+      if (L.P && this.players[L.P.slot] === L.P) this.players[L.P.slot] = null;
+      this.on = this.count() > 0; if (this.onChange) this.onChange();
+    },
     fresh(slot) { const now = performance.now(); if (slot !== undefined) { const p = this.players[slot]; return !!(p && !p.paused && p.lm && now - p.rx < 800); } return this.players.some((p) => p && !p.paused && p.lm && now - p.rx < 800); },
   };
 
+  // Botón «Usar la cámara de este equipo» junto al código QR (solo si el equipo tiene cámara: PC, portátil)
+  function addCamButton() {
+    if (addCamButton.done || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return; addCamButton.done = true;
+    const put = () => navigator.mediaDevices.enumerateDevices().then((ds) => {
+      if (!ds.some((d) => d.kind === 'videoinput')) return;
+      const qr = document.getElementById('qr'); const host = qr ? qr.parentElement : document.body;
+      if (document.getElementById('mvh-selfbtn')) return;
+      const b = document.createElement('button'); b.id = 'mvh-selfbtn'; b.type = 'button'; b.className = 'mvh-selfbtn';
+      b.textContent = '📷 Usar la cámara de este equipo';
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); MVLink.localCam(b); });
+      if (!qr) b.classList.add('float');
+      host.appendChild(b);
+      const st = document.createElement('style'); st.textContent = '.mvh-selfbtn{display:block;margin:10px auto 0;padding:10px 16px;border-radius:12px;border:2px solid #FF6A3D;background:rgba(255,106,61,.18);color:#fff;font:800 15px Manrope,Inter,system-ui,sans-serif;cursor:pointer;max-width:100%}.mvh-selfbtn:focus,.mvh-selfbtn:hover{background:#FF6A3D}.mvh-selfbtn.float{position:fixed;right:16px;bottom:16px;z-index:70}.mvh-selfcam{position:fixed;right:12px;bottom:12px;width:160px;border-radius:12px;transform:scaleX(-1);opacity:.85;z-index:39;pointer-events:none}';
+      document.head.appendChild(st);
+    }).catch(() => {});
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', put); else setTimeout(put, 300);
+  }
   // ---------------- Estilos y piezas de pantalla ----------------
   const css = `
 .mvh-dim{position:fixed;inset:0;z-index:40;background:rgba(8,9,12,.55);display:none}
