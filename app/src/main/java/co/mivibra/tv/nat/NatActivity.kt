@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import java.text.SimpleDateFormat
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -33,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,14 +96,29 @@ private fun NatApp(onClose: () -> Unit) {
     var detail by remember { mutableStateOf<NatDb.Item?>(null) }
     val tick by NatPlay.tick
 
+    val profiles = remember { Profiles.all(ctx) }
+    var who by remember { mutableStateOf(if (profiles.size <= 1) profiles.firstOrNull() ?: Profiles.P("", "", false, "") else null) }
+    var adult by remember { mutableStateOf(false) }
+    var askAdult by remember { mutableStateOf(false) }
     fun reload(force: Boolean) {
         scope.launch {
             loading = "Preparando…"
             errors = withContext(Dispatchers.IO) { NatLoader.load(ctx, force) { t -> scope.launch { loading = t } } }
             loading = ""; ver++
+            // La guía va después, sin apurar: las filas ya se pueden usar
+            if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } }; ver++ }
         }
     }
-    LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) }
+    LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) else if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } }; ver++ } }
+    // Perfil elegido: qué se ve (infantil / +18) y de quién son Continuar viendo y Mi lista
+    LaunchedEffect(who, adult) { val w = who ?: return@LaunchedEffect; NatDb.get(ctx).pid = w.id; NatDb.get(ctx).kidsOnly = w.kids; NatDb.get(ctx).adultOk = adult && !w.kids; ver++ }
+    if (who == null) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = ACCENT, surface = BG, background = BG)) {
+            ProfilePicker(profiles, Profiles.current(ctx), onPick = { who = it; Profiles.setCurrent(ctx, it.id) }, onClose = onClose)
+        }
+        return
+    }
+    val me = who!!
 
     BackHandler(enabled = series != null || detail != null || tab != 0) { if (series != null) series = null else if (detail != null) detail = null else tab = 0 }
     val go: (NatDb.Item) -> Unit = { open(ctx, it, onSeries = { s -> series = s }, onMovie = { m -> detail = m }) }
@@ -107,7 +126,10 @@ private fun NatApp(onClose: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = ACCENT, surface = BG, background = BG)) {
         Box(Modifier.fillMaxSize().background(BG)) {
             Column(Modifier.fillMaxSize()) {
-                TopBar(tab, onTab = { tab = it }, onReload = { reload(true) }, onClose = onClose)
+                TopBar(tab, onTab = { tab = it }, onReload = { reload(true) }, onClose = onClose,
+                    profile = me.name, onProfile = if (profiles.size > 1) ({ who = null; adult = false }) else null,
+                    adultLabel = if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) (if (adult) "+18 ✓" else "+18") else null,
+                    onAdult = { if (adult) adult = false else askAdult = true })
                 if (loading.isNotBlank()) Text(loading, color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 40.dp, vertical = 4.dp))
                 errors.forEach { Text(it, color = Color(0xFFFFB13D), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 40.dp)) }
                 key(ver) {
@@ -115,12 +137,13 @@ private fun NatApp(onClose: () -> Unit) {
                         0 -> key(tick) { HomeScreen(onOpen = go) }
                         1 -> KindScreen(NatDb.MOVIE, onOpen = go)
                         2 -> KindScreen(NatDb.SERIES, onOpen = go)
-                        3 -> KindScreen(NatDb.LIVE, onOpen = go)
+                        3 -> LiveScreen(onOpen = go)
                         else -> SearchScreen(onOpen = go)
                     }
                 }
             }
             detail?.let { DetailScreen(it, onClose = { detail = null }) }
+            if (askAdult) PinDialog("PIN +18", Profiles.adultPin(ctx), onOk = { askAdult = false; adult = true }, onCancel = { askAdult = false })
             series?.let { SeriesScreen(it, onClose = { series = null }) }
         }
     }
@@ -128,7 +151,7 @@ private fun NatApp(onClose: () -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun TopBar(tab: Int, onTab: (Int) -> Unit, onReload: () -> Unit, onClose: () -> Unit) {
+private fun TopBar(tab: Int, onTab: (Int) -> Unit, onReload: () -> Unit, onClose: () -> Unit, profile: String, onProfile: (() -> Unit)?, adultLabel: String?, onAdult: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { first.requestFocus() } catch (_: Exception) {} }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 40.dp, end = 40.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -137,6 +160,8 @@ private fun TopBar(tab: Int, onTab: (Int) -> Unit, onReload: () -> Unit, onClose
             Pill(t, selected = tab == i, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier) { onTab(i) }
         }
         Spacer(Modifier.width(24.dp))
+        if (adultLabel != null) Pill(adultLabel, adultLabel.endsWith("✓")) { onAdult() }
+        if (onProfile != null) Pill("👤 " + profile, false) { onProfile() }
         Pill("Actualizar", selected = false) { onReload() }
         Pill("Volver a la app", selected = false) { onClose() }
     }
@@ -452,4 +477,148 @@ private fun play(ctx: android.content.Context, q: List<Triple<String, String, St
     NatPlay.pending = NatPlay.Pending(item, q, live)
     val i = Intent(ctx, PlayerActivity::class.java)
     NatPlay.launch?.invoke(i) ?: ctx.startActivity(i)
+}
+
+
+// ---------------- Perfiles ----------------
+object Profiles {
+    data class P(val id: String, val name: String, val kids: Boolean, val pin: String)
+    fun all(ctx: android.content.Context): List<P> = try {
+        val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("profiles", "[]"))
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { P(it.optString("id"), it.optString("name").ifBlank { "Perfil" }, it.optBoolean("kids"), it.optString("pin")) }
+    } catch (_: Exception) { emptyList() }
+    fun current(ctx: android.content.Context) = ctx.getSharedPreferences("nat", 0).getString("pid", "").orEmpty()
+    fun setCurrent(ctx: android.content.Context, id: String) { ctx.getSharedPreferences("nat", 0).edit().putString("pid", id).apply() }
+    fun adultPin(ctx: android.content.Context) = ctx.getSharedPreferences("nat", 0).getString("adultPin", "").orEmpty()
+    /** Mismo cifrado que la app: SHA-256 de "mivibra:" + PIN */
+    fun hash(pin: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(("mivibra:" + pin).toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ProfilePicker(list: List<Profiles.P>, cur: String, onPick: (Profiles.P) -> Unit, onClose: () -> Unit) {
+    var pinFor by remember { mutableStateOf<Profiles.P?>(null) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); try { first.requestFocus() } catch (_: Exception) {} }
+    val start = list.indexOfFirst { it.id == cur }.coerceAtLeast(0)
+    Box(Modifier.fillMaxSize().background(BG), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("¿Quién está viendo?", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.height(30.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(22.dp), contentPadding = PaddingValues(horizontal = 40.dp)) {
+                itemsIndexed(list) { i, p ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(onClick = { if (p.pin.isNotBlank()) pinFor = p else onPick(p) },
+                            modifier = Modifier.size(120.dp).then(if (i == start) Modifier.focusRequester(first) else Modifier),
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = hueOf(p.name), focusedContainerColor = hueOf(p.name)),
+                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(4.dp, Color.White))),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (p.kids) "🧸" else p.name.take(1).uppercase(), color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Black) }
+                        }
+                        Text(p.name + (if (p.pin.isNotBlank()) " 🔒" else ""), color = Color(0xFFD6D9DC), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(30.dp))
+            Pill("Volver a la app", false) { onClose() }
+        }
+        pinFor?.let { p -> PinDialog("PIN de " + p.name, p.pin, onOk = { pinFor = null; onPick(p) }, onCancel = { pinFor = null }) }
+    }
+}
+private fun hueOf(s: String): Color { val h = (s.hashCode() and 0x7fffffff) % 360; return Color.hsv(h.toFloat(), 0.55f, 0.62f) }
+
+@Composable
+private fun PinDialog(title: String, hash: String, onOk: () -> Unit, onCancel: () -> Unit) {
+    var v by remember { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); try { fr.requestFocus() } catch (_: Exception) {} }
+    BackHandler { onCancel() }
+    Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
+        Column(Modifier.background(Color(0xFF1A1C21), RoundedCornerShape(18.dp)).padding(30.dp).width(340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            BasicTextField(v, { n -> v = n.filter { it.isDigit() }.take(8); bad = false
+                    if (v.length >= 4 && Profiles.hash(v) == hash) onOk() else if (v.length >= 8) bad = true },
+                singleLine = true, cursorBrush = SolidColor(ACCENT), visualTransformation = PasswordVisualTransformation(),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 30.sp, letterSpacing = 8.sp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { bad = !(v.length >= 4 && Profiles.hash(v) == hash); if (!bad) onOk() }),
+                modifier = Modifier.focusRequester(fr).fillMaxWidth().background(Color(0xFF0D0E11), RoundedCornerShape(10.dp)).padding(14.dp))
+            if (bad) Text("PIN incorrecto", color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(14.dp))
+            Pill("Cancelar", false) { onCancel() }
+        }
+    }
+}
+
+// ---------------- En vivo con guía: ahora y después en cada canal ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
+    val ctx = LocalContext.current
+    var groups by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var sel by remember { mutableStateOf("") }
+    var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    var limit by remember(sel) { mutableIntStateOf(80) }
+    LaunchedEffect(Unit) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).groups(NatDb.LIVE) }; if (sel.isEmpty()) sel = groups.firstOrNull()?.first.orEmpty() }
+    LaunchedEffect(sel, limit) { if (sel.isNotEmpty()) items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(NatDb.LIVE, sel, limit) } }
+    if (groups.isEmpty()) { Empty(); return }
+    val wide = LocalConfiguration.current.screenWidthDp >= 700
+    Row(Modifier.fillMaxSize().padding(start = if (wide) 30.dp else 10.dp, top = 8.dp)) {
+        LazyColumn(Modifier.width(if (wide) 240.dp else 120.dp).fillMaxHeight(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            items(groups, key = { it.first }) { (g, n) ->
+                Surface(onClick = { sel = g }, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 4.dp),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = if (g == sel) Color(0x26FFFFFF) else Color.Transparent, contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(g, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(n.toString(), fontSize = 12.sp, color = Color(0xFF8A8F98))
+                    }
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 30.dp, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(items, key = { _, it -> it.id }) { i, it ->
+                if (i == items.size - 15 && items.size >= limit) LaunchedEffect(limit) { limit += 80 }
+                ChannelRow(it, onOpen)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ChannelRow(ch: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
+    val ctx = LocalContext.current
+    var pr by remember(ch.id) { mutableStateOf<List<NatDb.Prog2>>(emptyList()) }
+    LaunchedEffect(ch.id) { pr = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); db.nowNext(db.tvgOf(ch.id)) } }
+    var focused by remember { mutableStateOf(false) }
+    val tf = remember { SimpleDateFormat("h:mm a", java.util.Locale("es")) }
+    Surface(onClick = { onOpen(ch) }, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF16181C), contentColor = Color.White, focusedContainerColor = Color(0xFF2A2D34), focusedContentColor = Color.White),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(2.dp, ACCENT))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(96.dp, 54.dp).background(Color(0xFF0D0E11), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                if (ch.logo.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(ch.logo).size(200, 112).build(), ch.name, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
+                else Text(ch.name.take(3), color = Color(0xFF8A8F98), fontSize = 13.sp)
+            }
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Text(ch.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val now = pr.firstOrNull { it.start <= System.currentTimeMillis() }
+                val next = pr.firstOrNull { it.start > System.currentTimeMillis() }
+                if (now != null) {
+                    Text("Ahora: " + now.title, fontSize = 14.sp, color = Color(0xFFD6D9DC), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val f = ((System.currentTimeMillis() - now.start).toFloat() / (now.stop - now.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                    Box(Modifier.padding(top = 4.dp).width(220.dp).height(3.dp).background(Color(0x33FFFFFF))) { Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(ACCENT)) }
+                    if (focused && now.descr.isNotBlank()) Text(now.descr, fontSize = 13.sp, color = Color(0xFFB8BCC4), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+                if (next != null) Text(tf.format(java.util.Date(next.start)) + "  " + next.title, fontSize = 13.sp, color = Color(0xFF8A8F98), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }

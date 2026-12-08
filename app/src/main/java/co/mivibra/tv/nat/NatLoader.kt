@@ -19,7 +19,13 @@ object NatLoader {
         // Llega {lists:[…], tmdb:"clave"} (o solo la lista de listas, versión anterior)
         val o = try { if (json.trim().startsWith("{")) JSONObject(json) else null } catch (_: Exception) { null }
         val e = ctx.getSharedPreferences("nat", 0).edit()
-        if (o != null) { e.putString("lists", (o.optJSONArray("lists") ?: JSONArray()).toString()); e.putString("tmdb", o.optString("tmdb")) } else e.putString("lists", json)
+        if (o != null) {
+            e.putString("lists", (o.optJSONArray("lists") ?: JSONArray()).toString()); e.putString("tmdb", o.optString("tmdb"))
+            // Perfiles, categorías infantiles elegidas por el adulto y PIN +18 (los PIN llegan cifrados, igual que en la app)
+            e.putString("profiles", (o.optJSONArray("profiles") ?: JSONArray()).toString()); e.putString("pid", o.optString("pid"))
+            e.putString("kidsGroups", (o.optJSONArray("kidsGroups") ?: JSONArray()).toString()); e.putString("adultPin", o.optString("adultPin"))
+            e.putString("parentPin", o.optString("parentPin"))
+        } else e.putString("lists", json)
         e.apply()
     }
     fun lists(ctx: Context): JSONArray = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
@@ -39,6 +45,7 @@ object NatLoader {
     /** Carga las listas viejas o nuevas. progress(texto). Devuelve los errores por lista. */
     fun load(ctx: Context, force: Boolean, progress: (String) -> Unit): List<String> {
         val db = NatDb.get(ctx); val ls = lists(ctx); val errs = ArrayList<String>()
+        Rules.kidsGroups = try { val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("kidsGroups", "[]")); (0 until a.length()).map { a.optString(it) }.toSet() } catch (_: Exception) { emptySet() }
         for (i in 0 until ls.length()) {
             val l = ls.optJSONObject(i) ?: continue
             val k = key(l); val name = l.optString("name").ifBlank { "Lista ${i + 1}" }
@@ -52,6 +59,7 @@ object NatLoader {
                     else -> { errs.add("$name: este tipo de lista (" + l.optString("type") + ") todavía solo se abre en la versión normal"); continue }
                 }
                 db.setMeta("ts:$k", System.currentTimeMillis().toString())
+                l.optString("epg").takeIf { it.isNotBlank() }?.let { db.setMeta("epgurl:$k", it) }   // guía elegida a mano en la app
             } catch (e: Exception) { errs.add(name + ": " + (e.message ?: "no se pudo leer")) }
         }
         return errs
@@ -83,6 +91,7 @@ object NatLoader {
                     val line = r.readLine() ?: break
                     val t = line.trim()
                     if (t.startsWith("#EXTINF", true)) { inf = t; continue }
+                    if (t.startsWith("#EXTM3U", true)) { Regex("(?i)(?:x-tvg-url|url-tvg)=\"([^\"]+)\"").find(t)?.let { db.setMeta("epgurl:$list", it.groupValues[1].split(',').first().trim()) }; continue }
                     if (t.isEmpty() || t.startsWith("#")) continue
                     val head = inf ?: continue; inf = null
                     val attrs = HashMap<String, String>(); ATTR.findAll(head).forEach { attrs[it.groupValues[1].lowercase()] = it.groupValues[2] }
@@ -97,7 +106,7 @@ object NatLoader {
                         val sid = list + ":s:" + norm(show)
                         if (seriesSeen.add(sid)) w.item(sid, NatDb.SERIES, show, grp, logo, "", list, ord)
                         w.ep(sid, m?.groupValues?.get(2)?.toIntOrNull() ?: 1, m?.groupValues?.get(3)?.toIntOrNull() ?: ord, name, t, logo)
-                    } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, t, list, ord)
+                    } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, t, list, ord, "", attrs["tvg-id"].orEmpty())
                     if (ord % 5000 == 0) progress("$lname: ${"%,d".format(ord)} títulos…")
                 }
             }
@@ -127,6 +136,7 @@ object NatLoader {
         // Se baja todo primero: si algo falla, el catálogo anterior sigue intacto
         val data = parts.map { (ca, st, kind) -> progress("$lname: leyendo " + when (kind) { 0 -> "canales"; 1 -> "películas"; else -> "series" } + "…"); Triple(cats(host, u, p, ca), JSONArray(api(host, u, p, st)), kind) }
         db.clearList(list)
+        db.setMeta("epgurl:$list", "$host/xmltv.php?username=" + enc(u) + "&password=" + enc(p))
         val w = db.writer(); var ord = 0
         try {
             for ((cm, arr, kind) in data) {
@@ -135,7 +145,7 @@ object NatLoader {
                     val grp = cm[o.optString("category_id")] ?: "Otros"
                     ord++
                     when (kind) {
-                        NatDb.LIVE -> { val id = o.optString("stream_id"); w.item("$list:l:$id", kind, o.optString("name"), grp, o.optString("stream_icon"), "$host/live/$u/$p/$id.m3u8", list, ord) }
+                        NatDb.LIVE -> { val id = o.optString("stream_id"); w.item("$list:l:$id", kind, o.optString("name"), grp, o.optString("stream_icon"), "$host/live/$u/$p/$id.m3u8", list, ord, "", o.optString("epg_channel_id").takeIf { it != "null" }.orEmpty()) }
                         NatDb.MOVIE -> { val id = o.optString("stream_id"); val ext = o.optString("container_extension").ifBlank { "mp4" }
                             w.item("$list:m:$id", kind, o.optString("name"), grp, o.optString("stream_icon"), "$host/movie/$u/$p/$id.$ext", list, ord) }
                         else -> { val id = o.optString("series_id"); w.item("$list:x:$id", kind, o.optString("name"), grp, o.optString("cover"), "", list, ord, JSONObject().put("xt", id).toString()) }

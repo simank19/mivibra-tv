@@ -4214,7 +4214,9 @@
         '</div><div class="btns"><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
     },
     profGo: function (v) { if (v === 'freezeLog') return ACT.freezeLog();
-      if (v === 'nativeBeta') { MV.closeModal(true); var ls = (S.lists || []).filter(function (l) { return MV.listOn(l); }).map(function (l) { return { id: l.id, name: l.name, type: l.type || 'm3u', url: l.url || '', host: l.host || '', user: l.user || '', pass: l.pass || '' }; }); A.openNative(JSON.stringify({ lists: ls, tmdb: P.tmdbKey || '' })); return; } MV.closeModal(true); stack = []; if (v === 'musicMv') { MUSIC.tab = 'mivibra'; MUSIC.lq = ''; v = 'music'; } MV.go(v, null, { replace: true }); },
+      if (v === 'nativeBeta') { MV.closeModal(true); var ls = (S.lists || []).filter(function (l) { return MV.listOn(l); }).map(function (l) { return { id: l.id, name: l.name, type: l.type || 'm3u', url: l.url || '', host: l.host || '', user: l.user || '', pass: l.pass || '', epg: l.epg || '' }; });
+        A.openNative(JSON.stringify({ lists: ls, tmdb: P.tmdbKey || '', pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
+          profiles: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: p.pin || '' }; }) })); return; } MV.closeModal(true); stack = []; if (v === 'musicMv') { MUSIC.tab = 'mivibra'; MUSIC.lq = ''; v = 'music'; } MV.go(v, null, { replace: true }); },
     hintGo: function () { MV.closeModal(); },
     smartNow: function () { smart = 'now'; query = ''; var i = document.getElementById('searchIn'); if (i) i.value = ''; if (SMART.now && Date.now() - SMART.now.ts > 3 * 3600e3) delete SMART.now; showResults(); var c = document.querySelector('#stypes .chip.on'); if (c) c.focus(); },
     smartSoon: function () { smart = 'soon'; query = ''; var i = document.getElementById('searchIn'); if (i) i.value = ''; if (SMART.soon && Date.now() - SMART.soon.ts > 3 * 3600e3) delete SMART.soon; showResults(); var c = document.querySelector('#stypes .chip.on'); if (c) c.focus(); },
