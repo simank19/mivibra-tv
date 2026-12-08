@@ -78,6 +78,7 @@ class NatActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         open = true
+        NatTheme.load(this)
         NatPlay.launch = { playerResult.launch(it) }
         setContent { NatApp(onClose = { finish() }) }
     }
@@ -92,9 +93,9 @@ object NatPlay {
     val tick = mutableIntStateOf(0)
 }
 
-private val BG = Color(0xFF0D0E11)
-private val ACCENT = Color(0xFFFF6A3D)
-private val TABS = listOf("Inicio", "Películas", "Series", "En vivo", "Buscar")
+private val BG get() = NatTheme.base
+private val ACCENT get() = NatTheme.accent
+private val TABS = listOf("Inicio", "En vivo", "Películas", "Series", "Buscar", "Mi lista")
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -110,7 +111,7 @@ private fun NatApp(onClose: () -> Unit) {
     val tick by NatPlay.tick
 
     val profiles = remember { Profiles.all(ctx) }
-    var who by remember { mutableStateOf(if (profiles.size <= 1) profiles.firstOrNull() ?: Profiles.P("", "", false, "") else null) }
+    var who by remember { mutableStateOf(if (profiles.size <= 1) profiles.firstOrNull() ?: Profiles.P("", "", false, "", "") else null) }
     var adult by remember { mutableStateOf(false) }
     var askAdult by remember { mutableStateOf(false) }
     fun reload(force: Boolean) {
@@ -140,22 +141,35 @@ private fun NatApp(onClose: () -> Unit) {
     BackHandler(enabled = series != null || detail != null || tab != 0) { if (series != null) series = null else if (detail != null) detail = null else tab = 0 }
     val go: (NatDb.Item) -> Unit = { open(ctx, it, onSeries = { s -> series = s }, onMovie = { m -> detail = m }) }
 
+    val navFirst = remember { FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); try { navFirst.requestFocus() } catch (_: Exception) {} }
     MaterialTheme(colorScheme = darkColorScheme(primary = ACCENT, surface = BG, background = BG)) {
-        Box(Modifier.fillMaxSize().background(BG)) {
-            Column(Modifier.fillMaxSize()) {
-                TopBar(tab, onTab = { tab = it }, onReload = { reload(true) }, onClose = onClose,
-                    profile = me.name, onProfile = if (profiles.size > 1) ({ who = null; adult = false }) else null,
-                    adultLabel = if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) (if (adult) "+18 ✓" else "+18") else null,
-                    onAdult = { if (adult) adult = false else askAdult = true })
-                if (loading.isNotBlank()) Text(loading, color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 40.dp, vertical = 4.dp))
-                errors.forEach { Text(it, color = Color(0xFFFFB13D), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 40.dp)) }
-                key(ver) {
-                    when (tab) {
-                        0 -> key(tick) { HomeScreen(onOpen = go) }
-                        1 -> KindScreen(NatDb.MOVIE, onOpen = go)
-                        2 -> KindScreen(NatDb.SERIES, onOpen = go)
-                        3 -> LiveScreen(onOpen = go)
-                        else -> SearchScreen(onOpen = go)
+        Box(Modifier.fillMaxSize().background(BG).background(Brush.radialGradient(listOf(ACCENT.copy(alpha = .16f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(200f, 0f), radius = 1100f))) {
+            Row(Modifier.fillMaxSize()) {
+                SideBar(tab, onTab = { tab = it }, onMore = onClose, first = navFirst)
+                Column(Modifier.fillMaxSize().padding(start = 24.dp)) {
+                    // Arriba: título de la sección, +18, actualizar, abrir así y el perfil con su foto
+                    Row(Modifier.fillMaxWidth().padding(top = 18.dp, end = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(TABS[tab], color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                        Spacer(Modifier.weight(1f))
+                        if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) RoundIc(Ic.lock, adult) { if (adult) adult = false else askAdult = true }
+                        RoundIc(Ic.refresh) { reload(true) }
+                        var auto by remember { mutableStateOf(ctx.getSharedPreferences("nat", 0).getBoolean("auto", NatActivity.isTv(ctx))) }
+                        Spacer(Modifier.width(8.dp))
+                        Pill(if (auto) "Abrir así: sí" else "Abrir así: no", auto) { auto = !auto; ctx.getSharedPreferences("nat", 0).edit().putBoolean("auto", auto).apply() }
+                        ProfileChip(me.name, me.avatar, if (profiles.size > 1) ({ who = null; adult = false }) else null)
+                    }
+                    if (loading.isNotBlank()) Text(loading, color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
+                    errors.forEach { Text(it, color = Color(0xFFFFB13D), fontSize = 13.sp) }
+                    key(ver) {
+                        when (tab) {
+                            0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }) }
+                            1 -> LiveScreen(onOpen = go)
+                            2 -> KindScreen(NatDb.MOVIE, onOpen = go)
+                            3 -> KindScreen(NatDb.SERIES, onOpen = go)
+                            4 -> SearchScreen(onOpen = go)
+                            else -> key(tick) { FavScreen(onOpen = go) }
+                        }
                     }
                 }
             }
@@ -204,7 +218,7 @@ private fun Pill(text: String, selected: Boolean, modifier: Modifier = Modifier,
 
 // ---------------- Inicio: filas por categoría (cada fila se lee de la base solo cuando aparece) ----------------
 @Composable
-private fun HomeScreen(onOpen: (NatDb.Item) -> Unit) {
+private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
     var rows by remember { mutableStateOf<List<Triple<Int, String, String>>>(emptyList()) }
     LaunchedEffect(Unit) {
@@ -224,8 +238,11 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit) {
             out
         }
     }
+    var picks by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    LaunchedEffect(Unit) { picks = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); (db.latest(NatDb.MOVIE, 4) + db.latest(NatDb.SERIES, 3)).shuffled().take(6) } }
     if (rows.isEmpty()) { Empty(); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
+        if (picks.isNotEmpty()) item(key = "hero") { Hero(picks, onOpen, onPlay) }
         items(rows, key = { it.first.toString() + "|" + it.second + "|" + it.third }) { (kind, grp, title) -> CatRow(kind, grp, title, onOpen) }
     }
 }
@@ -246,8 +263,8 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
     }
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
-        Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 40.dp, bottom = 8.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 40.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(items, key = { it.id }) { x -> if (kind == -1) Poster(x, { resume(ctx, x) }) else Poster(x, onOpen) }
         }
     }
@@ -257,27 +274,34 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
+    // Tarjeta como la de la app: imagen arriba y nombre + categoría abajo, dentro de un panel de vidrio
     val live = it.kind == NatDb.LIVE
-    val w = if (live) 200.dp else 130.dp; val h = if (live) 112.dp else 195.dp
+    val w = if (live) 220.dp else 150.dp; val h = if (live) 124.dp else 225.dp
     val ctx = LocalContext.current
-    Column(Modifier.width(w)) {
-        Surface(
-            onClick = { onOpen(it) },
-            modifier = Modifier.size(w, h),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1A1C21), focusedContainerColor = Color(0xFF1A1C21)),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White))),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f)
-        ) {
-            Box(Modifier.fillMaxSize()) {
+    var foc by remember { mutableStateOf(false) }
+    Surface(
+        onClick = { onOpen(it) },
+        modifier = Modifier.width(w).onFocusChanged { f -> foc = f.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x24FFFFFF)),
+        border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x21FFFFFF))),
+            focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
+    ) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(h).background(if (live) Color(0xFF15161A) else Color(0xFF1A1C21))) {
                 Text(it.name, color = Color(0xFF8A8F98), fontSize = 13.sp, maxLines = 3, modifier = Modifier.align(Alignment.Center).padding(8.dp))
                 if (it.logo.isNotBlank()) AsyncImage(
-                    model = ImageRequest.Builder(ctx).data(it.logo).size(if (live) 300 else 260, if (live) 170 else 390).crossfade(false).build(),
+                    model = ImageRequest.Builder(ctx).data(it.logo).size(if (live) 330 else 300, if (live) 186 else 450).crossfade(false).build(),
                     contentDescription = it.name, contentScale = if (live) ContentScale.Fit else ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().then(if (live) Modifier.padding(14.dp) else Modifier))
+                    modifier = Modifier.fillMaxSize().then(if (live) Modifier.padding(16.dp) else Modifier))
+                if (foc) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(ACCENT))
+            }
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(it.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it.grp, color = Color(0xFFA39C94), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(it.name, color = Color(0xFFD6D9DC), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -509,10 +533,10 @@ private fun play(ctx: android.content.Context, q: List<Triple<String, String, St
 
 // ---------------- Perfiles ----------------
 object Profiles {
-    data class P(val id: String, val name: String, val kids: Boolean, val pin: String)
+    data class P(val id: String, val name: String, val kids: Boolean, val pin: String, val avatar: String)
     fun all(ctx: android.content.Context): List<P> = try {
         val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("profiles", "[]"))
-        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { P(it.optString("id"), it.optString("name").ifBlank { "Perfil" }, it.optBoolean("kids"), it.optString("pin")) }
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { P(it.optString("id"), it.optString("name").ifBlank { "Perfil" }, it.optBoolean("kids"), it.optString("pin"), it.optString("avatar")) }
     } catch (_: Exception) { emptyList() }
     fun current(ctx: android.content.Context) = ctx.getSharedPreferences("nat", 0).getString("pid", "").orEmpty()
     fun setCurrent(ctx: android.content.Context, id: String) { ctx.getSharedPreferences("nat", 0).edit().putString("pid", id).apply() }
@@ -536,12 +560,12 @@ private fun ProfilePicker(list: List<Profiles.P>, cur: String, onPick: (Profiles
                 itemsIndexed(list) { i, p ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(onClick = { if (p.pin.isNotBlank()) pinFor = p else onPick(p) },
-                            modifier = Modifier.size(120.dp).then(if (i == start) Modifier.focusRequester(first) else Modifier),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
-                            colors = ClickableSurfaceDefaults.colors(containerColor = hueOf(p.name), focusedContainerColor = hueOf(p.name)),
-                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(4.dp, Color.White))),
+                            modifier = Modifier.size(132.dp).then(if (i == start) Modifier.focusRequester(first) else Modifier),
+                            shape = ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.CircleShape),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFFF3EFEA), focusedContainerColor = Color(0xFFF3EFEA)),
+                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(4.dp, ACCENT))),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(if (p.kids) "🧸" else p.name.take(1).uppercase(), color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Black) }
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AvatarImg(p.avatar, p.name, 132) }
                         }
                         Text(p.name + (if (p.pin.isNotBlank()) " 🔒" else ""), color = Color(0xFFD6D9DC), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp))
                     }
@@ -647,5 +671,19 @@ private fun ChannelRow(ch: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
                 if (next != null) Text(tf.format(java.util.Date(next.start)) + "  " + next.title, fontSize = 13.sp, color = Color(0xFF8A8F98), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+
+// ---------------- Mi lista ----------------
+@Composable
+private fun FavScreen(onOpen: (NatDb.Item) -> Unit) {
+    val ctx = LocalContext.current
+    var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    LaunchedEffect(Unit) { items = withContext(Dispatchers.IO) { NatDb.get(ctx).favs() } }
+    if (items.isEmpty()) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Todavía no tienes nada en Mi lista. En la ficha de una película o serie toca «+ Mi lista».", color = Color(0xFFB8BCC4), fontSize = 18.sp) }; return }
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(items, key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
     }
 }

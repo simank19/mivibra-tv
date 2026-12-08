@@ -25,6 +25,7 @@ object NatLoader {
             e.putString("profiles", (o.optJSONArray("profiles") ?: JSONArray()).toString()); e.putString("pid", o.optString("pid"))
             e.putString("kidsGroups", (o.optJSONArray("kidsGroups") ?: JSONArray()).toString()); e.putString("adultPin", o.optString("adultPin"))
             e.putString("parentPin", o.optString("parentPin"))
+            e.putString("accent", o.optString("accent")); e.putString("base", o.optString("base"))
         } else e.putString("lists", json)
         e.apply()
     }
