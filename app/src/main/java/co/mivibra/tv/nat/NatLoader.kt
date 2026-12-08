@@ -31,8 +31,11 @@ object NatLoader {
     }
     fun lists(ctx: Context): JSONArray = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
 
+    /** Sube cuando cambia cómo se guardan los enlaces: obliga a leer las listas otra vez */
+    private const val FMT = "2"
     fun needsLoad(ctx: Context): Boolean {
         val db = NatDb.get(ctx); val ls = lists(ctx)
+        if (db.meta("fmt") != FMT) return true
         for (i in 0 until ls.length()) {
             val l = ls.optJSONObject(i) ?: continue
             val ts = db.meta("ts:" + key(l))?.toLongOrNull() ?: 0L
@@ -46,6 +49,7 @@ object NatLoader {
     /** Carga las listas viejas o nuevas. progress(texto). Devuelve los errores por lista. */
     fun load(ctx: Context, force: Boolean, progress: (String) -> Unit): List<String> {
         val db = NatDb.get(ctx); val ls = lists(ctx); val errs = ArrayList<String>()
+        @Suppress("NAME_SHADOWING") val force = force || db.meta("fmt") != FMT
         Rules.kidsGroups = try { val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("kidsGroups", "[]")); (0 until a.length()).map { a.optString(it) }.toSet() } catch (_: Exception) { emptySet() }
         for (i in 0 until ls.length()) {
             val l = ls.optJSONObject(i) ?: continue
@@ -64,6 +68,7 @@ object NatLoader {
                 l.optString("epg").takeIf { it.isNotBlank() }?.let { db.setMeta("epgurl:$k", it) }   // guía elegida a mano en la app
             } catch (e: Exception) { errs.add(name + ": " + (e.message ?: "no se pudo leer")) }
         }
+        db.setMeta("fmt", FMT)
         return errs
     }
 
@@ -124,14 +129,19 @@ object NatLoader {
         val seriesSeen = HashSet<String>()
         try {
             BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8), 64 * 1024).use { r ->
-                var inf: String? = null
+                var inf: String? = null; var ua = ""; var ref = ""
                 while (true) {
                     val line = r.readLine() ?: break
                     val t = line.trim()
-                    if (t.startsWith("#EXTINF", true)) { inf = t; continue }
+                    if (t.startsWith("#EXTINF", true)) { inf = t; ua = ""; ref = ""; continue }
+                    // Agente y referer que pide el proveedor (sin ellos el servidor responde 401/403)
+                    if (t.startsWith("#EXTVLCOPT:", true)) { val o = t.substring(11).trim()
+                        if (o.startsWith("http-user-agent=", true)) ua = o.substringAfter('=') else if (Regex("(?i)^http-referr?er=").containsMatchIn(o)) ref = o.substringAfter('='); continue }
                     if (t.startsWith("#EXTM3U", true)) { Regex("(?i)(?:x-tvg-url|url-tvg)=\"([^\"]+)\"").find(t)?.let { db.setMeta("epgurl:$list", it.groupValues[1].split(',').first().trim()) }; continue }
                     if (t.isEmpty() || t.startsWith("#")) continue
                     val head = inf ?: continue; inf = null
+                    // Se guarda en formato Kodi (enlace|User-Agent=…&Referer=…) y el reproductor lo separa
+                    val tu = if (t.contains('|') || (ua.isBlank() && ref.isBlank())) t else t + "|" + listOfNotNull(ua.takeIf { it.isNotBlank() }?.let { "User-Agent=" + java.net.URLEncoder.encode(it, "UTF-8") }, ref.takeIf { it.isNotBlank() }?.let { "Referer=" + java.net.URLEncoder.encode(it, "UTF-8") }).joinToString("&")
                     val attrs = HashMap<String, String>(); ATTR.findAll(head).forEach { attrs[it.groupValues[1].lowercase()] = it.groupValues[2] }
                     val name = head.substringAfterLast(',').trim().ifBlank { attrs["tvg-name"] ?: "Sin nombre" }
                     val grp = attrs["group-title"].orEmpty().ifBlank { "Otros" }
@@ -143,8 +153,8 @@ object NatLoader {
                         val show = (m?.groupValues?.get(1)?.trim()?.ifBlank { null } ?: name).trim()
                         val sid = list + ":s:" + norm(show)
                         if (seriesSeen.add(sid)) w.item(sid, NatDb.SERIES, show, grp, logo, "", list, ord)
-                        w.ep(sid, m?.groupValues?.get(2)?.toIntOrNull() ?: 1, m?.groupValues?.get(3)?.toIntOrNull() ?: ord, name, t, logo)
-                    } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, t, list, ord, "", attrs["tvg-id"].orEmpty())
+                        w.ep(sid, m?.groupValues?.get(2)?.toIntOrNull() ?: 1, m?.groupValues?.get(3)?.toIntOrNull() ?: ord, name, tu, logo)
+                    } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, tu, list, ord, "", attrs["tvg-id"].orEmpty())
                     if (ord % 5000 == 0) progress("$lname: ${"%,d".format(ord)} títulos…")
                 }
             }
@@ -170,6 +180,7 @@ object NatLoader {
     private fun xtream(db: NatDb, list: String, l: JSONObject, progress: (String) -> Unit, lname: String) {
         val host = l.optString("host").trimEnd('/'); val u = l.optString("user"); val p = l.optString("pass")
         if (host.isBlank() || u.isBlank()) throw Exception("faltan servidor o usuario")
+        val sfx = l.optString("ua").takeIf { it.isNotBlank() }?.let { "|User-Agent=" + enc(it) }.orEmpty()
         db.setMeta("epgurl:$list", "$host/xmltv.php?username=" + enc(u) + "&password=" + enc(p))
         val parts = listOf(
             Triple("get_live_categories", "get_live_streams", NatDb.LIVE),
@@ -197,9 +208,9 @@ object NatLoader {
                         val grp = cm[o["category_id"]] ?: "Otros"
                         ord++; n++
                         when (kind) {
-                            NatDb.LIVE -> { val id = o["stream_id"].orEmpty(); w.item("$list:l:$id", kind, o["name"].orEmpty(), grp, o["stream_icon"].orEmpty(), "$host/live/$u/$p/$id.m3u8", tmp, ord, "", o["epg_channel_id"]?.takeIf { it != "null" }.orEmpty()) }
+                            NatDb.LIVE -> { val id = o["stream_id"].orEmpty(); w.item("$list:l:$id", kind, o["name"].orEmpty(), grp, o["stream_icon"].orEmpty(), "$host/live/" + enc(u) + "/" + enc(p) + "/$id.m3u8$sfx", tmp, ord, "", o["epg_channel_id"]?.takeIf { it != "null" }.orEmpty()) }
                             NatDb.MOVIE -> { val id = o["stream_id"].orEmpty(); val ext = o["container_extension"].orEmpty().ifBlank { "mp4" }
-                                w.item("$list:m:$id", kind, o["name"].orEmpty(), grp, o["stream_icon"].orEmpty(), "$host/movie/$u/$p/$id.$ext", tmp, ord) }
+                                w.item("$list:m:$id", kind, o["name"].orEmpty(), grp, o["stream_icon"].orEmpty(), "$host/movie/" + enc(u) + "/" + enc(p) + "/$id.$ext$sfx", tmp, ord) }
                             else -> { val id = o["series_id"].orEmpty(); w.item("$list:x:$id", kind, o["name"].orEmpty(), grp, o["cover"].orEmpty(), "", tmp, ord, JSONObject().put("xt", id).toString()) }
                         }
                         if (n % 5000 == 0) progress("$lname: ${"%,d".format(n)} $what…")
@@ -249,7 +260,7 @@ object NatLoader {
             for (i in 0 until arr.length()) {
                 val e = arr.optJSONObject(i) ?: continue
                 val ext = e.optString("container_extension").ifBlank { "mp4" }
-                out.add(NatDb.Ep(s.toIntOrNull() ?: 1, e.optInt("episode_num", i + 1), e.optString("title"), "$host/series/$u/$p/" + e.optString("id") + ".$ext",
+                out.add(NatDb.Ep(s.toIntOrNull() ?: 1, e.optInt("episode_num", i + 1), e.optString("title"), "$host/series/" + enc(u) + "/" + enc(p) + "/" + e.optString("id") + ".$ext" + (l.optString("ua").takeIf { it.isNotBlank() }?.let { "|User-Agent=" + enc(it) }.orEmpty()),
                     e.optJSONObject("info")?.optString("movie_image").orEmpty()))
             }
         }

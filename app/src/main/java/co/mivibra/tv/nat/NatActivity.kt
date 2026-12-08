@@ -521,7 +521,12 @@ private fun play(ctx: android.content.Context, q: List<Triple<String, String, St
         val o = JSONObject().put("title", title).put("subtitle", sub).put("id", "nat:" + url.hashCode())
         // Portal MAC: el reproductor pide el enlace al momento (vence en minutos)
         if (url.startsWith("stk:")) { val stk = try { JSONObject(url.substring(4)) } catch (_: Exception) { null }; o.put("url", "stalker:" + url.hashCode()).put("stk", stk).put("ua", co.mivibra.tv.Stalker.UA) }
-        else o.put("url", url)
+        else if (url.contains('|')) {
+            // enlace|User-Agent=…&Referer=… (lo que pide el proveedor)
+            o.put("url", url.substringBefore('|'))
+            url.substringAfter('|').split('&').forEach { kv -> val k = kv.substringBefore('=').lowercase(); val v = try { java.net.URLDecoder.decode(kv.substringAfter('=', ""), "UTF-8") } catch (_: Exception) { kv.substringAfter('=', "") }
+                if (k == "user-agent") o.put("ua", v) else if (k == "referer" || k == "referrer") o.put("ref", v) }
+        } else o.put("url", url)
         arr.put(o)
     }
     PlayerActivity.pendingRequest = JSONObject().put("queue", arr).put("index", index).put("live", live).put("startMs", startMs).toString()
