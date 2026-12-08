@@ -15,7 +15,13 @@ object NatLoader {
     private const val MAX_AGE = 12 * 3600_000L
 
     /** Listas que manda la app (solo las encendidas). Se guardan para abrir la versión nativa sin la app web. */
-    fun saveLists(ctx: Context, json: String) { ctx.getSharedPreferences("nat", 0).edit().putString("lists", json).apply() }
+    fun saveLists(ctx: Context, json: String) {
+        // Llega {lists:[…], tmdb:"clave"} (o solo la lista de listas, versión anterior)
+        val o = try { if (json.trim().startsWith("{")) JSONObject(json) else null } catch (_: Exception) { null }
+        val e = ctx.getSharedPreferences("nat", 0).edit()
+        if (o != null) { e.putString("lists", (o.optJSONArray("lists") ?: JSONArray()).toString()); e.putString("tmdb", o.optString("tmdb")) } else e.putString("lists", json)
+        e.apply()
+    }
     fun lists(ctx: Context): JSONArray = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
 
     fun needsLoad(ctx: Context): Boolean {

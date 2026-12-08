@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * el catálogo entero en memoria y en TV con poca RAM el sistema la cerraba).
  * kind: 0 canal en vivo, 1 película, 2 serie (una fila por serie; los capítulos se piden al abrirla).
  */
-class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db", null, 2) {
+class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db", null, 3) {
     companion object {
         @Volatile private var inst: NatDb? = null
         fun get(ctx: Context): NatDb = inst ?: synchronized(this) { inst ?: NatDb(ctx.applicationContext).also { inst = it } }
@@ -25,12 +25,46 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         db.execSQL("CREATE TABLE eps(sid TEXT, season INTEGER, ep INTEGER, name TEXT, url TEXT, logo TEXT)")
         db.execSQL("CREATE INDEX ix_eps ON eps(sid, season, ep)")
         db.execSQL("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+        mine(db)
+    }
+    /** Lo tuyo (no se borra al recargar las listas): continuar viendo y Mi lista */
+    private fun mine(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS progress(id TEXT PRIMARY KEY, kind INTEGER, name TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, extra TEXT, playUrl TEXT, playTitle TEXT, pos INTEGER, dur INTEGER, at INTEGER)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS favs(id TEXT PRIMARY KEY, kind INTEGER, name TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, extra TEXT, at INTEGER)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {
-        listOf("items", "eps", "meta").forEach { db.execSQL("DROP TABLE IF EXISTS $it") }
-        onCreate(db)
+        if (o < 2) { listOf("items", "eps", "meta").forEach { db.execSQL("DROP TABLE IF EXISTS $it") }; onCreate(db); return }
+        mine(db)
     }
+
+    // ---------- Continuar viendo ----------
+    data class Prog(val item: Item, val playUrl: String, val playTitle: String, val pos: Long, val dur: Long)
+    fun saveProgress(it: Item, playUrl: String, playTitle: String, pos: Long, dur: Long) {
+        val db = writableDatabase
+        // Casi terminado (o menos de 1 min visto): sale de Continuar viendo
+        if (dur > 0 && pos > dur * 0.93 || pos < 60_000) { db.delete("progress", "id=?", arrayOf(it.id)); return }
+        db.insertWithOnConflict("progress", null, ContentValues().apply {
+            put("id", it.id); put("kind", it.kind); put("name", it.name); put("grp", it.grp); put("logo", it.logo); put("url", it.url); put("list", it.list); put("extra", it.extra)
+            put("playUrl", playUrl); put("playTitle", playTitle); put("pos", pos); put("dur", dur); put("at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+    fun progress(limit: Int = 30): List<Prog> = readableDatabase.rawQuery("SELECT id,kind,name,grp,logo,url,list,extra,playUrl,playTitle,pos,dur FROM progress ORDER BY at DESC LIMIT $limit", null).use { c ->
+        val out = ArrayList<Prog>(); while (c.moveToNext()) out.add(Prog(Item(c.getString(0), c.getInt(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7)), c.getString(8), c.getString(9), c.getLong(10), c.getLong(11))); out
+    }
+    fun progressOf(id: String): Prog? = progress(200).firstOrNull { it.item.id == id }
+
+    // ---------- Mi lista ----------
+    fun isFav(id: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM favs WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
+    fun toggleFav(it: Item): Boolean {
+        val db = writableDatabase
+        if (isFav(it.id)) { db.delete("favs", "id=?", arrayOf(it.id)); return false }
+        db.insertWithOnConflict("favs", null, ContentValues().apply {
+            put("id", it.id); put("kind", it.kind); put("name", it.name); put("grp", it.grp); put("logo", it.logo); put("url", it.url); put("list", it.list); put("extra", it.extra); put("at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+        return true
+    }
+    fun favs(): List<Item> = cur("SELECT id,kind,name,grp,logo,url,list,extra FROM favs ORDER BY at DESC", arrayOf())
 
     data class Item(val id: String, val kind: Int, val name: String, val grp: String, val logo: String, val url: String, val list: String, val extra: String)
 

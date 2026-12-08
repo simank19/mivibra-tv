@@ -1,0 +1,59 @@
+package co.mivibra.tv.nat
+
+import android.content.Context
+import co.mivibra.tv.Net
+import org.json.JSONObject
+
+/** Ficha de TMDB (sinopsis, fondo, puntuación) para películas y series. Se guarda en la base: se pide una sola vez. */
+object NatTmdb {
+    data class Info(val title: String, val overview: String, val poster: String, val backdrop: String, val rating: Double, val year: String, val genres: String)
+    private const val IMG = "https://image.tmdb.org/t/p/"
+    private val GEN = mapOf(28 to "Acción", 12 to "Aventura", 16 to "Animación", 35 to "Comedia", 80 to "Crimen", 99 to "Documental", 18 to "Drama",
+        10751 to "Familia", 14 to "Fantasía", 36 to "Historia", 27 to "Terror", 10402 to "Música", 9648 to "Misterio", 10749 to "Romance",
+        878 to "Ciencia ficción", 53 to "Suspenso", 10752 to "Bélica", 37 to "Western", 10759 to "Acción y aventura", 10765 to "Ciencia ficción y fantasía", 10762 to "Infantil")
+
+    fun key(ctx: Context) = ctx.getSharedPreferences("nat", 0).getString("tmdb", "").orEmpty().trim()
+
+    /** "Matrix (1999) [4K] Latino" → "Matrix" y "1999" */
+    fun clean(name: String): Pair<String, String> {
+        val y = Regex("\\((19|20)\\d{2}\\)").find(name)?.value?.trim('(', ')').orEmpty()
+        val t = name.replace(Regex("\\[[^]]*]|\\([^)]*\\)"), " ")
+            .replace(Regex("(?i)\\b(4k|uhd|fhd|hd|sd|1080p|720p|2160p|latino|castellano|español|sub(titulado)?|dual|vose?|cam|ts)\\b"), " ")
+            .replace(Regex("^[A-Z]{2,3}\\s*[:|-]\\s*"), "")
+            .replace(Regex("\\s{2,}"), " ").trim(' ', '-', '|', ':', '.')
+        return (t.ifBlank { name }) to y
+    }
+
+    fun info(ctx: Context, it: NatDb.Item): Info? {
+        val k = key(ctx); if (k.isBlank() || it.kind == NatDb.LIVE) return null
+        val db = NatDb.get(ctx)
+        db.meta("tm:" + it.id)?.let { c -> return if (c == "-") null else parse(JSONObject(c), it.kind) }
+        return try {
+            val (t, y) = clean(it.name)
+            val tv = it.kind == NatDb.SERIES
+            val q = "&query=" + java.net.URLEncoder.encode(t, "UTF-8") + (if (y.isNotBlank()) (if (tv) "&first_air_date_year=" else "&year=") + y else "")
+            val res = get(k, (if (tv) "/search/tv" else "/search/movie"), q).optJSONArray("results")
+            val hit = res?.optJSONObject(0)
+            db.setMeta("tm:" + it.id, hit?.toString() ?: "-")
+            hit?.let { h -> parse(h, it.kind) }
+        } catch (_: Exception) { null }
+    }
+
+    private fun get(key: String, path: String, params: String): JSONObject {
+        val bearer = key.startsWith("eyJ")
+        val url = "https://api.themoviedb.org/3$path?language=es-MX$params" + (if (bearer) "" else "&api_key=" + java.net.URLEncoder.encode(key, "UTF-8"))
+        val c = Net.open(url, if (bearer) mapOf("Authorization" to "Bearer $key", "Accept" to "application/json") else emptyMap(), 15000)
+        try { return JSONObject(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
+    }
+
+    private fun parse(h: JSONObject, kind: Int): Info {
+        val g = h.optJSONArray("genre_ids"); val gs = ArrayList<String>()
+        if (g != null) for (i in 0 until g.length()) GEN[g.optInt(i)]?.let { gs.add(it) }
+        val date = h.optString(if (kind == NatDb.SERIES) "first_air_date" else "release_date")
+        return Info(
+            h.optString(if (kind == NatDb.SERIES) "name" else "title"), h.optString("overview"),
+            h.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w342" + it }.orEmpty(),
+            h.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w780" + it }.orEmpty(),
+            h.optDouble("vote_average", 0.0), date.take(4), gs.take(3).joinToString(" · "))
+    }
+}

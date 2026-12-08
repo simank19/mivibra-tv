@@ -51,10 +51,28 @@ import org.json.JSONObject
  * Todo sale de la base SQLite por partes; en pantalla solo se dibuja lo que se ve.
  */
 class NatActivity : ComponentActivity() {
+    private val playerResult = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val p = NatPlay.pending ?: return@registerForActivityResult; NatPlay.pending = null
+        val o = try { JSONObject(r.data?.getStringExtra("result") ?: return@registerForActivityResult) } catch (_: Exception) { return@registerForActivityResult }
+        if (p.live || p.item == null) return@registerForActivityResult
+        val q = p.queue.getOrNull(o.optInt("index", 0)) ?: return@registerForActivityResult
+        val pos = o.optLong("position"); val dur = o.optLong("duration")
+        Thread { NatDb.get(this).saveProgress(p.item, q.first, q.third, pos, dur); runOnUiThread { NatPlay.tick.intValue++ } }.start()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NatPlay.launch = { playerResult.launch(it) }
         setContent { NatApp(onClose = { finish() }) }
     }
+    override fun onDestroy() { super.onDestroy(); NatPlay.launch = null }
+}
+
+/** Lo que se está reproduciendo (para guardar «Continuar viendo» al volver del reproductor) */
+object NatPlay {
+    class Pending(val item: NatDb.Item?, val queue: List<Triple<String, String, String>>, val live: Boolean)
+    var pending: Pending? = null
+    var launch: ((Intent) -> Unit)? = null
+    val tick = mutableIntStateOf(0)
 }
 
 private val BG = Color(0xFF0D0E11)
@@ -71,6 +89,8 @@ private fun NatApp(onClose: () -> Unit) {
     var errors by remember { mutableStateOf(listOf<String>()) }
     var ver by remember { mutableIntStateOf(0) }          // sube cuando termina de cargar: las filas se vuelven a leer
     var series by remember { mutableStateOf<NatDb.Item?>(null) }
+    var detail by remember { mutableStateOf<NatDb.Item?>(null) }
+    val tick by NatPlay.tick
 
     fun reload(force: Boolean) {
         scope.launch {
@@ -81,7 +101,8 @@ private fun NatApp(onClose: () -> Unit) {
     }
     LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) }
 
-    BackHandler(enabled = series != null || tab != 0) { if (series != null) series = null else tab = 0 }
+    BackHandler(enabled = series != null || detail != null || tab != 0) { if (series != null) series = null else if (detail != null) detail = null else tab = 0 }
+    val go: (NatDb.Item) -> Unit = { open(ctx, it, onSeries = { s -> series = s }, onMovie = { m -> detail = m }) }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = ACCENT, surface = BG, background = BG)) {
         Box(Modifier.fillMaxSize().background(BG)) {
@@ -91,14 +112,15 @@ private fun NatApp(onClose: () -> Unit) {
                 errors.forEach { Text(it, color = Color(0xFFFFB13D), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 40.dp)) }
                 key(ver) {
                     when (tab) {
-                        0 -> HomeScreen(onOpen = { open(ctx, it) { s -> series = s } })
-                        1 -> KindScreen(NatDb.MOVIE, onOpen = { open(ctx, it) { s -> series = s } })
-                        2 -> KindScreen(NatDb.SERIES, onOpen = { open(ctx, it) { s -> series = s } })
-                        3 -> KindScreen(NatDb.LIVE, onOpen = { open(ctx, it) { s -> series = s } })
-                        else -> SearchScreen(onOpen = { open(ctx, it) { s -> series = s } })
+                        0 -> key(tick) { HomeScreen(onOpen = go) }
+                        1 -> KindScreen(NatDb.MOVIE, onOpen = go)
+                        2 -> KindScreen(NatDb.SERIES, onOpen = go)
+                        3 -> KindScreen(NatDb.LIVE, onOpen = go)
+                        else -> SearchScreen(onOpen = go)
                     }
                 }
             }
+            detail?.let { DetailScreen(it, onClose = { detail = null }) }
             series?.let { SeriesScreen(it, onClose = { series = null }) }
         }
     }
@@ -142,6 +164,8 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit) {
     LaunchedEffect(Unit) {
         rows = withContext(Dispatchers.IO) {
             val db = NatDb.get(ctx); val out = ArrayList<Triple<Int, String, String>>()
+            if (db.progress(1).isNotEmpty()) out.add(Triple(-1, "", "Continuar viendo"))
+            if (db.favs().isNotEmpty()) out.add(Triple(-2, "", "Mi lista"))
             if (db.count(NatDb.MOVIE) > 0) out.add(Triple(NatDb.MOVIE, "", "Películas recientes"))
             if (db.count(NatDb.SERIES) > 0) out.add(Triple(NatDb.SERIES, "", "Series recientes"))
             val mg = db.groups(NatDb.MOVIE).take(8); val sg = db.groups(NatDb.SERIES).take(6); val lg = db.groups(NatDb.LIVE).take(6)
@@ -172,13 +196,13 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
     val ctx = LocalContext.current
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
     LaunchedEffect(kind, grp) {
-        items = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); if (grp.isEmpty()) db.latest(kind, 30) else db.byGroup(kind, grp, 30) }
+        items = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); when { kind == -1 -> db.progress(30).map { it.item }; kind == -2 -> db.favs(); grp.isEmpty() -> db.latest(kind, 30); else -> db.byGroup(kind, grp, 30) } }
     }
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 40.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 40.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(items, key = { it.id }) { Poster(it, onOpen) }
+            items(items, key = { it.id }) { x -> if (kind == -1) Poster(x, { resume(ctx, x) }) else Poster(x, onOpen) }
         }
     }
 }
@@ -275,6 +299,70 @@ private fun SearchScreen(onOpen: (NatDb.Item) -> Unit) {
     }
 }
 
+// ---------------- Ficha de película (TMDB: fondo, sinopsis, puntuación) ----------------
+@Composable
+private fun useInfo(it: NatDb.Item): NatTmdb.Info? {
+    val ctx = LocalContext.current
+    var info by remember(it.id) { mutableStateOf<NatTmdb.Info?>(null) }
+    LaunchedEffect(it.id) { info = withContext(Dispatchers.IO) { NatTmdb.info(ctx, it) } }
+    return info
+}
+
+@Composable
+private fun Backdrop(info: NatTmdb.Info?) {
+    val ctx = LocalContext.current
+    Box(Modifier.fillMaxSize().background(BG)) {
+        if (info != null && info.backdrop.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(info.backdrop).size(1280, 720).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.45f)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(BG, Color(0xCC0D0E11), Color(0x330D0E11)))))
+    }
+}
+
+@Composable
+private fun Facts(info: NatTmdb.Info?, fallback: String) {
+    val parts = listOfNotNull(info?.year?.ifBlank { null }, info?.rating?.takeIf { it > 0 }?.let { "★ " + String.format("%.1f", it) }, info?.genres?.ifBlank { null }, fallback.ifBlank { null })
+    if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), color = Color(0xFFD6D9DC), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+    if (!info?.overview.isNullOrBlank()) Text(info!!.overview, color = Color(0xFFC9CED6), fontSize = 16.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp).widthIn(max = 640.dp))
+}
+
+@Composable
+private fun FavPill(it: NatDb.Item) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var fav by remember(it.id) { mutableStateOf(false) }
+    LaunchedEffect(it.id) { fav = withContext(Dispatchers.IO) { NatDb.get(ctx).isFav(it.id) } }
+    Pill(if (fav) "✓ En Mi lista" else "+ Mi lista", fav) { scope.launch { fav = withContext(Dispatchers.IO) { NatDb.get(ctx).toggleFav(it) }; NatPlay.tick.intValue++ } }
+}
+
+@Composable
+private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val info = useInfo(m)
+    var prog by remember(m.id) { mutableStateOf<NatDb.Prog?>(null) }
+    val tick by NatPlay.tick
+    LaunchedEffect(m.id, tick) { prog = withContext(Dispatchers.IO) { NatDb.get(ctx).progressOf(m.id) } }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(m.id) { kotlinx.coroutines.delay(50); try { first.requestFocus() } catch (_: Exception) {} }
+    Box(Modifier.fillMaxSize()) {
+        Backdrop(info)
+        Row(Modifier.fillMaxSize().padding(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            val poster = info?.poster?.ifBlank { null } ?: m.logo
+            if (poster.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(poster).size(342, 513).build(), m.name, Modifier.size(220.dp, 330.dp), contentScale = ContentScale.Crop)
+            Column(Modifier.padding(start = 36.dp)) {
+                Text(info?.title?.ifBlank { null } ?: m.name, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, maxLines = 2)
+                Facts(info, m.grp)
+                Row(Modifier.padding(top = 22.dp)) {
+                    val p = prog
+                    if (p != null) {
+                        Pill("▶ Continuar (" + (p.pos / 60000) + " min)", true, Modifier.focusRequester(first)) { play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m, p.pos) }
+                        Pill("Desde el inicio", false) { play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }
+                    } else Pill("▶ Reproducir", true, Modifier.focusRequester(first)) { play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }
+                    FavPill(m)
+                    Pill("Volver", false) { onClose() }
+                }
+            }
+        }
+    }
+}
+
 // ---------------- Serie: temporadas y capítulos ----------------
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -288,13 +376,17 @@ private fun SeriesScreen(s: NatDb.Item, onClose: () -> Unit) {
         catch (e: Exception) { err = e.message ?: "No se pudieron leer los capítulos"; eps = emptyList() }
     }
     val first = remember { FocusRequester() }
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF20D0E11), Color(0xE60D0E11))))) {
+    val info = useInfo(s)
+    Box(Modifier.fillMaxSize()) {
+        Backdrop(info)
         Row(Modifier.fillMaxSize().padding(40.dp)) {
-            Column(Modifier.width(220.dp)) {
-                if (s.logo.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(s.logo).size(330, 495).build(), s.name, Modifier.size(200.dp, 300.dp), contentScale = ContentScale.Crop)
-                Text(s.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+            Column(Modifier.width(260.dp)) {
+                val poster = info?.poster?.ifBlank { null } ?: s.logo
+                if (poster.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(poster).size(330, 495).build(), s.name, Modifier.size(180.dp, 270.dp), contentScale = ContentScale.Crop)
+                Text(info?.title?.ifBlank { null } ?: s.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                Facts(info?.let { i -> i.copy(overview = i.overview.take(260)) }, "")
                 Spacer(Modifier.height(10.dp))
-                Pill("Volver", false) { onClose() }
+                Row { FavPill(s); Pill("Volver", false) { onClose() } }
             }
             Column(Modifier.fillMaxSize().padding(start = 30.dp)) {
                 val list = eps
@@ -309,7 +401,7 @@ private fun SeriesScreen(s: NatDb.Item, onClose: () -> Unit) {
                         LaunchedEffect(season) { try { first.requestFocus() } catch (_: Exception) {} }
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
                             itemsIndexed(shown) { i, e ->
-                                Surface(onClick = { play(ctx, shown.map { Triple(it.url, s.name, "T${it.season} · E${it.ep} " + it.name) }, i, false) },
+                                Surface(onClick = { play(ctx, shown.map { Triple(it.url, s.name, "T${it.season} · E${it.ep} " + it.name) }, i, false, s) },
                                     modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
                                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
                                     colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1A1C21), contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black),
@@ -326,23 +418,38 @@ private fun SeriesScreen(s: NatDb.Item, onClose: () -> Unit) {
 }
 
 // ---------------- Abrir: películas y canales al reproductor; series a sus capítulos ----------------
-private fun open(ctx: android.content.Context, it: NatDb.Item, onSeries: (NatDb.Item) -> Unit) {
+private fun open(ctx: android.content.Context, it: NatDb.Item, onSeries: (NatDb.Item) -> Unit, onMovie: (NatDb.Item) -> Unit) {
     if (it.kind == NatDb.SERIES) { onSeries(it); return }
+    if (it.kind == NatDb.MOVIE) { onMovie(it); return }
     if (it.kind == NatDb.LIVE) {
         // En vivo: la cola es la categoría (arriba/abajo cambia de canal en el reproductor)
         Thread {
             val g = NatDb.get(ctx).byGroup(NatDb.LIVE, it.grp, 400)
             val idx = g.indexOfFirst { x -> x.id == it.id }.coerceAtLeast(0)
-            android.os.Handler(android.os.Looper.getMainLooper()).post { play(ctx, g.map { x -> Triple(x.url, x.name, x.grp) }, idx, true) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { play(ctx, g.map { x -> Triple(x.url, x.name, x.grp) }, idx, true, null) }
         }.start()
-        return
     }
-    play(ctx, listOf(Triple(it.url, it.name, it.grp)), 0, false)
 }
 
-private fun play(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean) {
+/** Continuar viendo: abre justo donde quedaste (series: con los capítulos siguientes en la cola) */
+private fun resume(ctx: android.content.Context, it: NatDb.Item) {
+    Thread {
+        val p = NatDb.get(ctx).progressOf(it.id) ?: return@Thread
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        if (it.kind == NatDb.SERIES) {
+            val eps = try { NatLoader.episodes(ctx, it) } catch (_: Exception) { emptyList() }
+            val q = eps.map { e -> Triple(e.url, it.name, "T${e.season} · E${e.ep} " + e.name) }
+            val idx = q.indexOfFirst { x -> x.first == p.playUrl }
+            main.post { if (idx >= 0) play(ctx, q, idx, false, it, p.pos) else play(ctx, listOf(Triple(p.playUrl, it.name, p.playTitle)), 0, false, it, p.pos) }
+        } else main.post { play(ctx, listOf(Triple(p.playUrl, it.name, p.playTitle)), 0, false, it, p.pos) }
+    }.start()
+}
+
+private fun play(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean, item: NatDb.Item?, startMs: Long = 0) {
     val arr = JSONArray()
     q.forEach { (url, title, sub) -> arr.put(JSONObject().put("url", url).put("title", title).put("subtitle", sub).put("id", "nat:" + url.hashCode())) }
-    PlayerActivity.pendingRequest = JSONObject().put("queue", arr).put("index", index).put("live", live).toString()
-    ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+    PlayerActivity.pendingRequest = JSONObject().put("queue", arr).put("index", index).put("live", live).put("startMs", startMs).toString()
+    NatPlay.pending = NatPlay.Pending(item, q, live)
+    val i = Intent(ctx, PlayerActivity::class.java)
+    NatPlay.launch?.invoke(i) ?: ctx.startActivity(i)
 }
