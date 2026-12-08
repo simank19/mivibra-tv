@@ -63,12 +63,25 @@ class NatActivity : ComponentActivity() {
         val pos = o.optLong("position"); val dur = o.optLong("duration")
         Thread { NatDb.get(this).saveProgress(p.item, q.first, q.third, pos, dur); runOnUiThread { NatPlay.tick.intValue++ } }.start()
     }
+    companion object {
+        @Volatile var open = false
+        fun isTv(c: android.content.Context) = co.mivibra.tv.BuildConfig.FLAVOR == "tv" ||
+            (c.getSystemService(android.content.Context.UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            c.packageManager.hasSystemFeature("android.software.leanback")
+        /** Abrir sola al encender: en Android TV por defecto (se puede apagar), y solo si ya tiene listas */
+        fun autoStart(c: android.content.Context): Boolean {
+            val p = c.getSharedPreferences("nat", 0)
+            val has = (p.getString("lists", "[]") ?: "[]").length > 4
+            return has && p.getBoolean("auto", isTv(c))
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        open = true
         NatPlay.launch = { playerResult.launch(it) }
         setContent { NatApp(onClose = { finish() }) }
     }
-    override fun onDestroy() { super.onDestroy(); NatPlay.launch = null }
+    override fun onDestroy() { super.onDestroy(); NatPlay.launch = null; open = false }
 }
 
 /** Lo que se está reproduciendo (para guardar «Continuar viendo» al volver del reproductor) */
@@ -162,8 +175,11 @@ private fun TopBar(tab: Int, onTab: (Int) -> Unit, onReload: () -> Unit, onClose
         Spacer(Modifier.width(24.dp))
         if (adultLabel != null) Pill(adultLabel, adultLabel.endsWith("✓")) { onAdult() }
         if (onProfile != null) Pill("👤 " + profile, false) { onProfile() }
+        val c = LocalContext.current
+        var auto by remember { mutableStateOf(c.getSharedPreferences("nat", 0).getBoolean("auto", NatActivity.isTv(c))) }
+        Pill(if (auto) "Abrir así: sí" else "Abrir así: no", auto) { auto = !auto; c.getSharedPreferences("nat", 0).edit().putBoolean("auto", auto).apply() }
         Pill("Actualizar", selected = false) { onReload() }
-        Pill("Volver a la app", selected = false) { onClose() }
+        Pill("Más (app completa)", selected = false) { onClose() }
     }
 }
 
@@ -472,7 +488,13 @@ private fun resume(ctx: android.content.Context, it: NatDb.Item) {
 
 private fun play(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean, item: NatDb.Item?, startMs: Long = 0) {
     val arr = JSONArray()
-    q.forEach { (url, title, sub) -> arr.put(JSONObject().put("url", url).put("title", title).put("subtitle", sub).put("id", "nat:" + url.hashCode())) }
+    q.forEach { (url, title, sub) ->
+        val o = JSONObject().put("title", title).put("subtitle", sub).put("id", "nat:" + url.hashCode())
+        // Portal MAC: el reproductor pide el enlace al momento (vence en minutos)
+        if (url.startsWith("stk:")) { val stk = try { JSONObject(url.substring(4)) } catch (_: Exception) { null }; o.put("url", "stalker:" + url.hashCode()).put("stk", stk).put("ua", co.mivibra.tv.Stalker.UA) }
+        else o.put("url", url)
+        arr.put(o)
+    }
     PlayerActivity.pendingRequest = JSONObject().put("queue", arr).put("index", index).put("live", live).put("startMs", startMs).toString()
     NatPlay.pending = NatPlay.Pending(item, q, live)
     val i = Intent(ctx, PlayerActivity::class.java)

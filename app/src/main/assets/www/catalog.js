@@ -1828,6 +1828,11 @@
     if (starting) return starting;
     var lists = S.lists.filter(function (l) { return MV.listOn(l); });
     if (!lists.length) return Promise.resolve();
+    // Android TV con la versión nativa abierta: el catálogo web no se carga (pesa mucho en memoria) hasta que vuelvas a la app normal
+    var A0 = window.Android;
+    if (A0 && A0.nativeMode && A0.nativeMode()) {
+      return (starting = new Promise(function (res) { (function w() { if (A0.nativeMode()) setTimeout(w, 2000); else res(); })(); }).then(function () { starting = null; return MV.startCatalog(); }));
+    }
     var homeOk = openHome();
     // Con el Inicio guardado ya pintado, el catálogo grande se lee después de elegir el perfil: leerlo bloqueaba la
     // pantalla de perfiles unos segundos en los TV y el toque para entrar tardaba en responder

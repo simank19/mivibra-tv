@@ -2236,6 +2236,34 @@
     if (t.id && t.id === kb.dataset.v) kb.classList.remove('fold');
     else kb.classList.add('fold');
   });
+  // ---------- Versión nativa (Android TV / celular): se le pasan listas, perfiles y control parental ----------
+  function natPayload() {
+    var ls = (S.lists || []).filter(function (l) { return MV.listOn(l); }).map(function (l) { return { id: l.id, name: l.name, type: l.type || 'm3u', url: l.url || '', host: l.host || '', user: l.user || '', pass: l.pass || '', epg: l.epg || '' }; });
+    return { lists: ls, tmdb: P.tmdbKey || '', pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
+      profiles: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: p.pin || '' }; }) };
+  }
+  // Listas que solo la app sabe leer (portales MAC, Stremio, plugins…): se pasan ya armadas
+  function natImport(ls) {
+    if (!A || !A.natImport) return;
+    var NATIVE_T = { m3u: 1, url: 1, file: 1, xtream: 1, '': 1 };
+    ls.filter(function (l) { return !NATIVE_T[l.type]; }).forEach(function (l) {
+      var its = (S.items || []).filter(function (i) { return i.list === l.id && i.type !== 'book'; }).map(function (i, n) {
+        return { key: i.key, type: i.type, name: i.name, group: i.group, poster: i.poster || '', logo: i.logo || '', url: i.url || '', tvg: i.tvg || '', stk: i.stk || undefined, ord: n,
+          episodes: i.type === 'series' ? (i.episodes || []).map(function (e) { return { season: e.season, ep: e.ep, title: e.title, url: e.url || '', stk: e.stk || undefined }; }) : undefined };
+      });
+      if (!its.length) return;   // la app todavía no la ha cargado: se pasa la próxima vez
+      for (var k = 0; k < its.length; k += 1500) A.natImport(l.id, JSON.stringify(its.slice(k, k + 1500)), k === 0, k + 1500 >= its.length);
+    });
+  }
+  MV.natOpen = function () { var p = natPayload(); natImport(p.lists); A.openNative(JSON.stringify(p)); };
+  // Se mantiene al día sola (listas, perfiles, PIN) para que la versión nativa abra directo
+  var natLast = '';
+  function natSync() {
+    if (!A || !A.natSync || !S.lists) return;
+    var j = JSON.stringify(natPayload()); if (j === natLast) return; natLast = j; A.natSync(j);
+  }
+  if (MV.on) { MV.on('acct', function () { setTimeout(natSync, 1500); }); MV.on('profile', natSync); MV.on('catalog', MV.debounce(function () { natSync(); var day = MV.load('natImpAt', 0); if (Date.now() - day > 12 * 3600e3 && S.items && S.items.length) { MV.save('natImpAt', Date.now()); natImport(natPayload().lists); } }, 8000)); }
+  setTimeout(natSync, 6000);
   MV.tvKbd = function (t, f) { return tvKbd(t, f); };
   function tvKbd(target, first) {
     var rows = ['1234567890', 'qwertyuiop', 'asdfghjklñ', 'zxcvbnm'];
@@ -4214,9 +4242,8 @@
         '</div><div class="btns"><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
     },
     profGo: function (v) { if (v === 'freezeLog') return ACT.freezeLog();
-      if (v === 'nativeBeta') { MV.closeModal(true); var ls = (S.lists || []).filter(function (l) { return MV.listOn(l); }).map(function (l) { return { id: l.id, name: l.name, type: l.type || 'm3u', url: l.url || '', host: l.host || '', user: l.user || '', pass: l.pass || '', epg: l.epg || '' }; });
-        A.openNative(JSON.stringify({ lists: ls, tmdb: P.tmdbKey || '', pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
-          profiles: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: p.pin || '' }; }) })); return; } MV.closeModal(true); stack = []; if (v === 'musicMv') { MUSIC.tab = 'mivibra'; MUSIC.lq = ''; v = 'music'; } MV.go(v, null, { replace: true }); },
+      if (v === 'nativeBeta') { MV.closeModal(true); MV.natOpen(); return; }
+      MV.closeModal(true); stack = []; if (v === 'musicMv') { MUSIC.tab = 'mivibra'; MUSIC.lq = ''; v = 'music'; } MV.go(v, null, { replace: true }); },
     hintGo: function () { MV.closeModal(); },
     smartNow: function () { smart = 'now'; query = ''; var i = document.getElementById('searchIn'); if (i) i.value = ''; if (SMART.now && Date.now() - SMART.now.ts > 3 * 3600e3) delete SMART.now; showResults(); var c = document.querySelector('#stypes .chip.on'); if (c) c.focus(); },
     smartSoon: function () { smart = 'soon'; query = ''; var i = document.getElementById('searchIn'); if (i) i.value = ''; if (SMART.soon && Date.now() - SMART.soon.ts > 3 * 3600e3) delete SMART.soon; showResults(); var c = document.querySelector('#stypes .chip.on'); if (c) c.focus(); },

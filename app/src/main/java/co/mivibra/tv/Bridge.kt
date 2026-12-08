@@ -209,6 +209,12 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun tgChats(id: String) = tgc(id, "chats")
     @JavascriptInterface fun tgChatFiles(id: String, chatId: String, from: String, limit: Int, kind: String, query: String) = tgc(id, "chatFiles", chatId, from, limit, kind, query)
     @JavascriptInterface fun tgSearch(id: String, query: String, offset: String, kind: String) = tgc(id, "search", query, offset, kind)
+    /** Listas, perfiles y PIN al día para la versión nativa (sin abrirla) */
+    @JavascriptInterface fun natSync(json: String) { co.mivibra.tv.nat.NatLoader.saveLists(a, json) }
+    /** ¿Está abierta la versión nativa? (mientras tanto la app web no carga el catálogo) */
+    @JavascriptInterface fun nativeMode(): Boolean = co.mivibra.tv.nat.NatActivity.open
+    /** La app pasa a la versión nativa los títulos de listas que solo ella sabe leer (MAC, Stremio, plugins) */
+    @JavascriptInterface fun natImport(list: String, json: String, first: Boolean, last: Boolean) { co.mivibra.tv.nat.NatLoader.importItems(a, list, json, first, last) }
     /** Abre la versión nativa (Compose for TV) con las listas encendidas */
     @JavascriptInterface fun openNative(listsJson: String) {
         co.mivibra.tv.nat.NatLoader.saveLists(a, listsJson)

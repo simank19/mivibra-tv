@@ -176,6 +176,8 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 26) web.defaultFocusHighlightEnabled = false
         web.requestFocus()
         web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+        // Android TV: abre directo la versión nativa (más liviana) si ya tiene tus listas y no la apagaste
+        if (savedInstanceState == null && co.mivibra.tv.nat.NatActivity.autoStart(this)) startActivity(android.content.Intent(this, co.mivibra.tv.nat.NatActivity::class.java))
 
         RemoteHub.setMain(this)
         val filter = IntentFilter().apply {

@@ -56,13 +56,50 @@ object NatLoader {
                 when (l.optString("type")) {
                     "xtream" -> xtream(db, k, l, progress, name)
                     "", "m3u", "url", "file" -> m3u(db, k, l.optString("url"), progress, name)
-                    else -> { errs.add("$name: este tipo de lista (" + l.optString("type") + ") todavía solo se abre en la versión normal"); continue }
+                    // Portales MAC, Stremio, plugins…: los arma la app y los pasa ya listos (importItems)
+                    else -> { if (db.meta("imp:$k") == null) errs.add("$name: ábrela una vez desde la app normal para traerla aquí"); continue }
                 }
                 db.setMeta("ts:$k", System.currentTimeMillis().toString())
                 l.optString("epg").takeIf { it.isNotBlank() }?.let { db.setMeta("epgurl:$k", it) }   // guía elegida a mano en la app
             } catch (e: Exception) { errs.add(name + ": " + (e.message ?: "no se pudo leer")) }
         }
         return errs
+    }
+
+    // ---------------- Listas que arma la app (MAC, Stremio, plugins…) ----------------
+    /** La app manda los títulos de esa lista en bloques: first borra lo anterior, last marca la hora. */
+    fun importItems(ctx: Context, list: String, json: String, first: Boolean, last: Boolean) {
+        val db = NatDb.get(ctx)
+        if (first) db.clearList(list)
+        val a = try { JSONArray(json) } catch (_: Exception) { return }
+        val w = db.writer()
+        try {
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val kind = when (o.optString("type")) { "live" -> NatDb.LIVE; "series" -> NatDb.SERIES; "movie" -> NatDb.MOVIE; else -> continue }
+                val name = o.optString("name").ifBlank { continue }
+                val grp = o.optString("group").ifBlank { "Otros" }
+                val logo = o.optString("poster").ifBlank { o.optString("logo") }
+                val url = playable(o) ?: if (kind == NatDb.SERIES) "" else continue
+                val id = "$list:i:" + o.optString("key").ifBlank { name }
+                if (kind == NatDb.SERIES) {
+                    val eps = o.optJSONArray("episodes") ?: continue
+                    var any = false
+                    for (j in 0 until eps.length()) { val e = eps.optJSONObject(j) ?: continue; val eu = playable(e) ?: continue
+                        w.ep(id, e.optInt("season", 1), e.optInt("ep", j + 1), e.optString("title"), eu, ""); any = true }
+                    if (!any) continue
+                }
+                w.item(id, kind, name, grp, logo, url, list, o.optInt("ord", i), "", o.optString("tvg"))
+            }
+            w.done()
+        } catch (e: Exception) { w.fail() }
+        if (last) { db.setMeta("imp:$list", "1"); db.setMeta("ts:$list", System.currentTimeMillis().toString()) }
+    }
+    /** Enlace que el reproductor sabe abrir: http… o un pedido al portal MAC ("stk:" + datos) */
+    private fun playable(o: JSONObject): String? {
+        o.optJSONObject("stk")?.let { return "stk:" + it.toString() }
+        val u = o.optString("url")
+        return if (u.startsWith("http", true) || u.startsWith("rtmp", true) || u.startsWith("rtsp", true)) u else null
     }
 
     // ---------------- M3U ----------------
