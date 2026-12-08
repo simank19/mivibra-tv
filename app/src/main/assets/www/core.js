@@ -421,7 +421,9 @@
       for (var i = 0; i < ms.length; i++) if (ms[i].addedNodes.length || ms[i].removedNodes.length) { FC.dirty = true; return; }
     }).observe(document.documentElement, { childList: true, subtree: true });
   } catch (e) {}
-  function usable(el, r) { return !el.disabled && r.width > 0 && r.height > 0; }
+  // Los destacados que no se ven (están uno encima de otro) no reciben el foco: antes al subir el foco caía en un
+  // botón invisible de otro destacado y parecía perdido
+  function usable(el, r) { return !el.disabled && r.width > 0 && r.height > 0 && !(el.closest && el.closest('.spot-s:not(.on)')); }
   MV.move = function (dir) {
     var root = MV.scope(), cur = document.activeElement;
     // El mini reproductor de música está fuera de la pantalla principal: también se alcanza con el control

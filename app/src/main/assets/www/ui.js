@@ -855,6 +855,13 @@
     SPOT.i = to != null ? +to : (SPOT.i + 1) % ss.length;
     for (var k = 0; k < ss.length; k++) { ss[k].classList.toggle('on', k === SPOT.i); if (ds[k]) ds[k].classList.toggle('on', k === SPOT.i); }
     [].forEach.call(ss[SPOT.i].querySelectorAll('img[data-ls]'), function (im) { im.src = im.getAttribute('data-ls'); im.removeAttribute('data-ls'); });
+    // Si el foco estaba en un botón del destacado anterior, pasa al mismo botón del que ahora se ve (si no, se "perdía")
+    var ae = document.activeElement, old = ae && ae.closest && ae.closest('.spot-s');
+    if (old && !old.classList.contains('on')) {
+      var cls = ae.classList.contains('sb-play') ? '.sb-play' : ae.classList.contains('sb-ic') ? '.sb-ic' : '.f';
+      var nf = ss[SPOT.i].querySelector(cls) || ss[SPOT.i].querySelector('.f');
+      if (nf) { nf.focus({ preventScroll: true }); if (ae.classList.contains('kf')) { ae.classList.remove('kf'); nf.classList.add('kf'); } }
+    }
   }
   MV.spotGo = spotNext;
   // Deslizar con el dedo a los lados para cambiar de destacado
