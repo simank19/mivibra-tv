@@ -77,7 +77,7 @@ object NatLoader {
             for (i in 0 until a.length()) {
                 val o = a.optJSONObject(i) ?: continue
                 val kind = when (o.optString("type")) { "live" -> NatDb.LIVE; "series" -> NatDb.SERIES; "movie" -> NatDb.MOVIE; else -> continue }
-                val name = o.optString("name").ifBlank { continue }
+                val name = o.optString("name"); if (name.isBlank()) continue
                 val grp = o.optString("group").ifBlank { "Otros" }
                 val logo = o.optString("poster").ifBlank { o.optString("logo") }
                 val url = playable(o) ?: if (kind == NatDb.SERIES) "" else continue
