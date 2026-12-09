@@ -802,9 +802,11 @@ class PlayerActivity : ComponentActivity() {
         // Pero primero se llenan los 15 s mínimos aunque pasen el tope: si no, en archivos con el audio lejos del video
         // (o en 4K) el tope se llenaba antes de tener qué mostrar y el video se quedaba trabado al empezar.
         val heap = Runtime.getRuntime().maxMemory()
-        val cap = (heap / 5).coerceIn(24L * 1048576, 96L * 1048576).toInt()
+        // Más búfer (hasta 2 min y no menos de 30 s guardados) para que no se corte con internet inestable;
+        // al cortarse espera 4 s de reserva antes de seguir, así no vuelve a pararse enseguida
+        val cap = (heap / 4).coerceIn(32L * 1048576, 160L * 1048576).toInt()
         val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_000, 2_500)
+            .setBufferDurationsMs(30_000, 120_000, 1_500, 4_000)
             .setTargetBufferBytes(cap)
             .setPrioritizeTimeOverSizeThresholds(true)
             .setBackBuffer(0, false)

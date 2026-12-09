@@ -99,6 +99,21 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         } finally { db.endTransaction() }
     }
 
+    /** Cambia toda una lista por lo recién leído (de una sola vez). mark: capítulos anteriores a esta lectura se borran */
+    fun replaceList(list: String, tmp: String, mark: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("DELETE FROM eps WHERE rowid<=? AND sid LIKE ?", arrayOf<Any>(mark, "$list:s:%"))
+            db.delete("items", "list=?", arrayOf(list))
+            db.execSQL("UPDATE items SET list=? WHERE list=?", arrayOf(list, tmp))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    /** Si la lectura se corta: lo ya leído vuelve a la lista (nada se borra) */
+    fun keepTmp(list: String, tmp: String) { writableDatabase.execSQL("UPDATE items SET list=? WHERE list=?", arrayOf(list, tmp)) }
+    fun epMark(): Long = readableDatabase.rawQuery("SELECT IFNULL(MAX(rowid),0) FROM eps", null).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+
     /** Cambia lo de un tipo (canales, películas o series) de una lista por lo recién leído */
     fun replaceKind(list: String, tmp: String, kind: Int) {
         val db = writableDatabase

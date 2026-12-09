@@ -62,7 +62,7 @@ object NatLoader {
                     "xtream" -> xtream(db, k, l, progress, name)
                     "", "m3u", "url", "file" -> m3u(db, k, l.optString("url"), progress, name)
                     // Portales MAC, Stremio, plugins…: los arma la app y los pasa ya listos (importItems)
-                    else -> { if (db.meta("imp:$k") == null) errs.add("$name: ábrela una vez desde la app normal para traerla aquí"); continue }
+                    else -> continue
                 }
                 db.setMeta("ts:$k", System.currentTimeMillis().toString())
                 l.optString("epg").takeIf { it.isNotBlank() }?.let { db.setMeta("epgurl:$k", it) }   // guía elegida a mano en la app
@@ -134,10 +134,13 @@ object NatLoader {
 
     private fun m3u(db: NatDb, list: String, url: String, progress: (String) -> Unit, lname: String) {
         if (url.isBlank()) throw Exception("la lista no tiene enlace")
-        val c = Net.open(url, timeoutMs = 30000)
+        val c = Net.open(url, timeoutMs = 25000)
         val code = c.responseCode
         if (code >= 400) throw Exception("el servidor respondió $code")
-        db.clearList(list)
+        // Se escribe aparte y solo al terminar reemplaza lo anterior: si se corta, no se pierde lo que ya tenías
+        val tmp = "$list~m3u"
+        db.keepTmp(list, tmp)
+        val mark = db.epMark()
         val w = db.writer(); var ord = 0
         val seriesSeen = HashSet<String>()
         try {
@@ -165,14 +168,17 @@ object NatLoader {
                         val e = epOf(name)
                         val show = (e?.first ?: name).trim()
                         val sid = list + ":s:" + norm(show)
-                        if (seriesSeen.add(sid)) w.item(sid, NatDb.SERIES, show, grp, logo, "", list, ord)
+                        if (seriesSeen.add(sid)) w.item(sid, NatDb.SERIES, show, grp, logo, "", tmp, ord)
                         w.ep(sid, e?.second ?: 1, e?.third ?: ord, name.removePrefix(show).trim(' ', '-', '|', ':').ifBlank { name }, tu, logo)
-                    } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, tu, list, ord, "", attrs["tvg-id"].orEmpty())
+                    } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, tu, tmp, ord, "", attrs["tvg-id"].orEmpty())
                     if (ord % 5000 == 0) progress("$lname: ${"%,d".format(ord)} títulos…")
                 }
             }
             w.done()
-        } catch (e: Exception) { w.fail(); throw e } finally { c.disconnect() }
+            if (ord == 0) throw Exception("la lista llegó vacía")
+            db.replaceList(list, tmp, mark)
+            onPart?.invoke()
+        } catch (e: Exception) { w.fail(); db.keepTmp(list, tmp); throw e } finally { c.disconnect() }
     }
 
     // ---------------- Xtream ----------------
@@ -205,11 +211,11 @@ object NatLoader {
             progress("$lname: leyendo $what…")
             val cm = cats(host, u, p, ca)
             // Se lee título por título (sin cargar la respuesta entera en memoria: hay servidores con 100.000 títulos)
-            val c = try { Net.open(host + "/player_api.php?username=" + enc(u) + "&password=" + enc(p) + "&action=" + st, timeoutMs = 60000) } catch (e: Exception) { failed++; continue }
+            val c = try { Net.open(host + "/player_api.php?username=" + enc(u) + "&password=" + enc(p) + "&action=" + st, timeoutMs = 30000) } catch (e: Exception) { failed++; continue }
             try {
                 if (c.responseCode >= 400) { failed++; continue }
                 val tmp = "$list~$kind"
-                db.clearList(tmp)
+                db.keepTmp(list, tmp)
                 val w = db.writer(); var n = 0
                 try {
                     val r = android.util.JsonReader(java.io.InputStreamReader(c.inputStream, Charsets.UTF_8))
@@ -229,7 +235,7 @@ object NatLoader {
                         if (n % 5000 == 0) progress("$lname: ${"%,d".format(n)} $what…")
                     }
                     w.done()
-                } catch (e: Exception) { w.fail(); db.clearList(tmp); failed++; continue }
+                } catch (e: Exception) { w.fail(); db.keepTmp(list, tmp); failed++; continue }
                 // Llegó completa: reemplaza lo anterior de ese tipo y se ve de una vez
                 db.replaceKind(list, tmp, kind)
                 onPart?.invoke()

@@ -119,16 +119,18 @@ private fun NatApp(onClose: () -> Unit) {
         scope.launch {
             loading = "Preparando…"
             // Lo primero que llega ya se muestra (no espera a que terminen todas las listas)
-            var first = true
+            // Si ya había contenido no se redibuja nada al terminar (antes la pantalla se reiniciaba sola mientras la usabas)
+            val had = withContext(Dispatchers.IO) { NatDb.get(ctx).let { d -> d.count(NatDb.MOVIE) + d.count(NatDb.LIVE) + d.count(NatDb.SERIES) } } > 0
+            var first = !had
             NatLoader.onPart = { scope.launch { if (first) { first = false; ver++ } } }
             errors = withContext(Dispatchers.IO) { NatLoader.load(ctx, force) { t -> scope.launch { loading = t } } }
             NatLoader.onPart = null
-            loading = ""; ver++
+            loading = ""; if (!had || force) ver++
             // La guía va después, sin apurar: las filas ya se pueden usar
-            if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } }; ver++ }
+            if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } } }
         }
     }
-    LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) else if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } }; ver++ } }
+    LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) else if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } } } }
     // Perfil elegido: qué se ve (infantil / +18) y de quién son Continuar viendo y Mi lista
     LaunchedEffect(who, adult) { val w = who ?: return@LaunchedEffect; NatDb.get(ctx).pid = w.id; NatDb.get(ctx).kidsOnly = w.kids; NatDb.get(ctx).adultOk = adult && !w.kids; ver++ }
     if (who == null) {
@@ -163,7 +165,8 @@ private fun NatApp(onClose: () -> Unit) {
                         ProfileChip(me.name, me.avatar, if (profiles.size > 1) ({ who = null; adult = false }) else null)
                     }
                     if (loading.isNotBlank()) Text(loading, color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
-                    errors.forEach { Text(it, color = Color(0xFFFFB13D), fontSize = 13.sp) }
+                    // Un solo aviso corto (antes cada lista caída ocupaba una línea y tapaba todo)
+                    if (errors.isNotEmpty() && loading.isBlank()) Text((if (errors.size == 1) errors[0] else "${errors.size} listas no respondieron") + " · se usa lo último guardado", color = Color(0xFFFFB13D), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     key(ver) {
                         when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k -> coll = k }) }
@@ -269,7 +272,7 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
-        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { x -> if (kind == -1) Poster(x, { resume(ctx, x) }) else Poster(x, onOpen) }
         }
     }
@@ -281,7 +284,7 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
 private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
     // Tarjeta como la de la app: imagen arriba y nombre + categoría abajo, dentro de un panel de vidrio
     val live = it.kind == NatDb.LIVE
-    val w = if (live) 220.dp else 150.dp; val h = if (live) 124.dp else 225.dp
+    val w = if (live) 176.dp else 122.dp; val h = if (live) 99.dp else 183.dp
     val ctx = LocalContext.current
     var foc by remember { mutableStateOf(false) }
     // Sin carátula en la lista: se busca en TMDB (queda guardada)
@@ -306,8 +309,8 @@ private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
                 if (foc) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(ACCENT))
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(it.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(it.grp, color = Color(0xFFA39C94), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it.grp, color = Color(0xFFA39C94), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -341,7 +344,7 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
             }
         }
         val live = kind == NatDb.LIVE
-        LazyVerticalGrid(GridCells.Adaptive(if (live) 210.dp else 140.dp), Modifier.fillMaxSize(),
+        LazyVerticalGrid(GridCells.Adaptive(if (live) 180.dp else 126.dp), Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 30.dp, bottom = 60.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(items, key = { _, it -> it.id }) { i, it ->
                 // Al acercarse al final se leen 120 más (nunca se carga la categoría entera)
@@ -370,7 +373,7 @@ private fun SearchScreen(onOpen: (NatDb.Item) -> Unit) {
             modifier = Modifier.fillMaxWidth().background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(16.dp),
             decorationBox = { inner -> if (q.isEmpty()) Text("Busca películas, series o canales…", color = Color(0xFF8A8F98), fontSize = 22.sp); inner() })
         Spacer(Modifier.height(14.dp))
-        LazyVerticalGrid(GridCells.Adaptive(140.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+        LazyVerticalGrid(GridCells.Adaptive(126.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(res, key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
         }
@@ -718,7 +721,7 @@ private fun FavScreen(onOpen: (NatDb.Item) -> Unit) {
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
     LaunchedEffect(Unit) { items = withContext(Dispatchers.IO) { NatDb.get(ctx).favs() } }
     if (items.isEmpty()) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Todavía no tienes nada en Mi lista. En la ficha de una película o serie toca «+ Mi lista».", color = Color(0xFFB8BCC4), fontSize = 18.sp) }; return }
-    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
+    LazyVerticalGrid(GridCells.Adaptive(126.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(items, key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
     }
@@ -815,7 +818,7 @@ private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, load: () -> Li
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
-        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { Poster(it, onOpen) }
         }
     }
