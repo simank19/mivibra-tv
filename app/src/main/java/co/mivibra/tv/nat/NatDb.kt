@@ -10,7 +10,9 @@ import android.database.sqlite.SQLiteOpenHelper
  * el catálogo entero en memoria y en TV con poca RAM el sistema la cerraba).
  * kind: 0 canal en vivo, 1 película, 2 serie (una fila por serie; los capítulos se piden al abrirla).
  */
-class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db", null, 4) {
+class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db", null, 5) {
+    // Lectura y escritura a la vez (antes, mientras cargaba una lista, las pantallas esperaban y se sentía lento)
+    init { setWriteAheadLoggingEnabled(true) }
     companion object {
         @Volatile private var inst: NatDb? = null
         fun get(ctx: Context): NatDb = inst ?: synchronized(this) { inst ?: NatDb(ctx.applicationContext).also { inst = it } }
@@ -18,7 +20,13 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE items(id TEXT PRIMARY KEY, kind INTEGER, name TEXT, norm TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, ord INTEGER, extra TEXT, tvg TEXT, kids INTEGER, adult INTEGER)")
+        db.execSQL("CREATE TABLE items(id TEXT PRIMARY KEY, kind INTEGER, name TEXT, norm TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, ord INTEGER, extra TEXT, tvg TEXT, kids INTEGER, adult INTEGER, dk TEXT, tags INTEGER, plat TEXT)")
+        // dk: mismo título (y año) = una sola tarjeta aunque venga de varias listas o calidades
+        db.execSQL("CREATE INDEX ix_kind_dk ON items(kind, dk)")
+        db.execSQL("CREATE INDEX ix_tags ON items(kind, tags)")
+        db.execSQL("CREATE INDEX ix_plat ON items(plat, kind)")
+        // Buscador por palabras (índice de texto completo: instantáneo con 100.000 títulos)
+        db.execSQL("CREATE VIRTUAL TABLE fts USING fts4(norm)")
         // Guía de canales (XMLTV): solo lo de las próximas 24 horas de tus canales
         db.execSQL("CREATE TABLE epg(ch TEXT, start INTEGER, stop INTEGER, title TEXT, descr TEXT)")
         db.execSQL("CREATE INDEX ix_epg ON epg(ch, stop)")
@@ -38,7 +46,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
 
     override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {
         // Cambió la forma del catálogo: se vuelve a leer de las listas (continuar viendo y Mi lista se rehacen por perfil)
-        listOf("items", "eps", "meta", "epg", "progress", "favs").forEach { db.execSQL("DROP TABLE IF EXISTS $it") }
+        listOf("items", "eps", "meta", "epg", "progress", "favs", "fts").forEach { db.execSQL("DROP TABLE IF EXISTS $it") }
         onCreate(db)
     }
 
@@ -105,16 +113,18 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     /** Guarda en bloques (una transacción por bloque: rápido y sin llenar la memoria). */
     class Writer(private val db: SQLiteDatabase) {
         private var n = 0
-        private val item = db.compileStatement("INSERT OR REPLACE INTO items(id,kind,name,norm,grp,logo,url,list,ord,extra,tvg,kids,adult) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        private val item = db.compileStatement("INSERT OR REPLACE INTO items(id,kind,name,norm,grp,logo,url,list,ord,extra,tvg,kids,adult,dk,tags,plat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         private val epg = db.compileStatement("INSERT INTO epg(ch,start,stop,title,descr) VALUES(?,?,?,?,?)")
         private val ep = db.compileStatement("INSERT INTO eps(sid,season,ep,name,url,logo) VALUES(?,?,?,?,?,?)")
         init { db.beginTransaction() }
         private fun tick() { if (++n % 2000 == 0) { db.setTransactionSuccessful(); db.endTransaction(); db.beginTransaction() } }
         fun item(id: String, kind: Int, name: String, grp: String, logo: String, url: String, list: String, ord: Int, extra: String = "", tvg: String = "") {
             item.clearBindings()
-            item.bindString(1, id); item.bindLong(2, kind.toLong()); item.bindString(3, name); item.bindString(4, norm(name)); item.bindString(5, grp)
+            val g = Cls.group(grp)
+            item.bindString(1, id); item.bindLong(2, kind.toLong()); item.bindString(3, name); item.bindString(4, norm(name)); item.bindString(5, g)
             item.bindString(6, logo); item.bindString(7, url); item.bindString(8, list); item.bindLong(9, ord.toLong()); item.bindString(10, extra)
             item.bindString(11, tvg.lowercase()); item.bindLong(12, if (Rules.kids(kind, grp, name)) 1 else 0); item.bindLong(13, if (Rules.adult(grp)) 1 else 0)
+            item.bindString(14, if (kind == LIVE) id else Cls.dk(name)); item.bindLong(15, Cls.tags(kind, grp, name).toLong()); item.bindString(16, Cls.plat(grp, name))
             item.executeInsert(); tick()
         }
         fun prog(ch: String, start: Long, stop: Long, title: String, descr: String) {
@@ -140,18 +150,36 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
 
     /** Categorías de un tipo, con cuántos títulos tiene cada una (las más grandes primero). */
     fun groups(kind: Int): List<Pair<String, Int>> = readableDatabase.rawQuery(
-        "SELECT grp, COUNT(*) n FROM items WHERE kind=?$F GROUP BY grp ORDER BY MIN(ord)", arrayOf(kind.toString())).use { c ->
+        "SELECT grp, COUNT(DISTINCT dk) n FROM items WHERE kind=?$F GROUP BY grp ORDER BY CASE WHEN grp='Otros' THEN 1 ELSE 0 END, n DESC", arrayOf(kind.toString())).use { c ->
         val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add((c.getString(0) ?: "") to c.getInt(1)); out
     }
-    fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0) = cur("SELECT $COLS FROM items WHERE kind=? AND grp=?$F ORDER BY ord LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
-    fun latest(kind: Int, limit: Int) = cur("SELECT $COLS FROM items WHERE kind=? AND logo<>''$F ORDER BY ord DESC LIMIT $limit", arrayOf(kind.toString()))
+    // Una tarjeta por título (GROUP BY dk): queda la primera fuente; las demás se ofrecen en la ficha
+    fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind=? AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
+    fun latest(kind: Int, limit: Int) = cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND logo<>''$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString()))
     fun count(kind: Int): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM items WHERE kind=?$F", arrayOf(kind.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    /** Anime, novelas, doramas, documentales, infantil… (películas y series juntas) */
+    fun byTag(tag: Int, limit: Int, offset: Int = 0) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0$F GROUP BY dk ORDER BY o LIMIT $limit OFFSET $offset", arrayOf())
+    fun tagGroups(tag: Int): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT grp, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0$F GROUP BY grp ORDER BY n DESC LIMIT 30", null).use { c ->
+        val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add((c.getString(0) ?: "") to c.getInt(1)); out }
+    fun byTagGroup(tag: Int, grp: String, limit: Int) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0 AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit", arrayOf(grp))
+    fun platforms(): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT plat, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND plat<>''$F GROUP BY plat ORDER BY n DESC", null).use { c ->
+        val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add(c.getString(0) to c.getInt(1)); out }
+    fun byPlat(plat: String, kind: Int, limit: Int) = cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND plat=?$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString(), plat))
+    /** Otras fuentes del mismo título (otra lista u otra calidad) */
+    fun sources(it: Item): List<Item> = cur("SELECT $COLS FROM items WHERE kind=? AND dk=(SELECT dk FROM items WHERE id=?) ORDER BY ord LIMIT 12", arrayOf(it.kind.toString(), it.id))
+    /** Índice del buscador: se rehace al terminar de cargar las listas */
+    fun rebuildFts() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try { db.execSQL("DELETE FROM fts"); db.execSQL("INSERT INTO fts(docid, norm) SELECT rowid, norm FROM items"); db.setTransactionSuccessful() } finally { db.endTransaction() }
+    }
     fun search(q: String, limit: Int = 120): List<Item> {
         val words = norm(q).split(' ').filter { it.isNotBlank() }.take(4)
         if (words.isEmpty()) return emptyList()
-        val where = words.joinToString(" AND ") { "norm LIKE ?" }
-        return cur("SELECT $COLS FROM items WHERE $where$F ORDER BY CASE WHEN norm LIKE ? THEN 0 ELSE 1 END, kind DESC, length(name) LIMIT $limit",
-            (words.map { "%$it%" } + (words.first() + "%")).toTypedArray())
+        // Cada palabra como comienzo de palabra ("bat" encuentra "Batman"); una tarjeta por título
+        val match = words.joinToString(" ") { it.replace("\"", "") + "*" }
+        return cur("SELECT $COLS, MIN(ord) o FROM items WHERE rowid IN (SELECT docid FROM fts WHERE fts MATCH ?)$F GROUP BY dk ORDER BY CASE WHEN norm LIKE ? THEN 0 ELSE 1 END, kind DESC, length(name) LIMIT $limit",
+            arrayOf(match, words.first() + "%"))
     }
     // ---------- Guía ----------
     data class Prog2(val start: Long, val stop: Long, val title: String, val descr: String)
@@ -161,6 +189,12 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         return readableDatabase.rawQuery("SELECT start,stop,title,descr FROM epg WHERE ch=? AND stop>? ORDER BY start LIMIT 2", arrayOf(ch, System.currentTimeMillis().toString())).use { c ->
             val out = ArrayList<Prog2>(); while (c.moveToNext()) out.add(Prog2(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3) ?: "")); out
         }
+    }
+    /** Programas de un canal dentro de una ventana de tiempo (guía en cuadrícula) */
+    fun window(ch: String, from: Long, to: Long): List<Prog2> {
+        if (ch.isBlank()) return emptyList()
+        return readableDatabase.rawQuery("SELECT start,stop,title,descr FROM epg WHERE ch=? AND stop>? AND start<? ORDER BY start LIMIT 12", arrayOf(ch, from.toString(), to.toString())).use { c ->
+            val out = ArrayList<Prog2>(); while (c.moveToNext()) out.add(Prog2(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3) ?: "")); out }
     }
     fun channelIds(): Set<String> = readableDatabase.rawQuery("SELECT DISTINCT tvg FROM items WHERE kind=0 AND tvg<>''", null).use { c -> val s = HashSet<String>(); while (c.moveToNext()) s.add(c.getString(0)); s }
     fun clearEpg() { writableDatabase.execSQL("DELETE FROM epg") }
@@ -188,4 +222,49 @@ object Rules {
         if (NOT_KIDS.containsMatchIn(grp)) return false
         return KIDS.containsMatchIn(grp) || KIDS_NAME.containsMatchIn(name)
     }
+}
+
+/** Ordena el catálogo como la app: categorías limpias, sin repetidos, anime, novelas, doramas, plataformas… */
+object Cls {
+    const val ANIME = 1; const val NOVELA = 2; const val DORAMA = 4; const val DOCU = 8; const val KIDS = 16
+    private val TR = mapOf("movies" to "Películas", "movie" to "Películas", "films" to "Películas", "documentary" to "Documentales", "documentaries" to "Documentales",
+        "comedy" to "Comedia", "family" to "Familia", "animation" to "Animación", "action" to "Acción", "adventure" to "Aventura", "horror" to "Terror", "thriller" to "Suspenso",
+        "classic" to "Clásicas", "religious" to "Religiosas", "culture" to "Cultura", "kids" to "Infantil", "children" to "Infantil", "romance" to "Romance", "crime" to "Crimen",
+        "science fiction" to "Ciencia ficción", "sci-fi" to "Ciencia ficción", "fantasy" to "Fantasía", "music" to "Música", "history" to "Historia", "war" to "Bélicas", "western" to "Western",
+        "sports" to "Deportes", "news" to "Noticias", "series" to "Series", "tv shows" to "Series", "anime" to "Anime", "drama" to "Drama", "mystery" to "Misterio")
+    private val SKIP = setOf("movies", "movie", "films", "general", "entertainment", "vod", "series", "tv shows", "")
+    /** "Películas | Acción" → "Acción"; "Comedy;Family;Movies" → "Comedia"; "VOD - Drama" → "Drama" */
+    fun group(g0: String): String {
+        var g = g0.trim()
+        if ('|' in g) g = g.substringAfterLast('|').trim()
+        val parts = g.split(';', ',').map { it.trim() }.filter { it.isNotBlank() }
+        if (parts.size > 1) g = parts.firstOrNull { it.lowercase() !in SKIP } ?: parts.first()
+        g = g.replace(Regex("^(?i)(vod|pel[ií]culas?|movies?|series)\\s*[-:»>]+\\s*"), "").trim()
+        TR[g.lowercase()]?.let { return it }
+        return g.ifBlank { "Otros" }
+    }
+    /** Clave para juntar repetidos: título limpio + año */
+    fun dk(name: String): String { val (t, y) = NatTmdb.clean(name); return norm(t) + "|" + y }
+    private val ANI = Regex("(?i)\\b(anime|animes|crunchyroll|shonen|shounen|isekai|manga)\\b")
+    private val NOV = Regex("(?i)(novela|telenovela|culebr)")
+    private val DOR = Regex("(?i)(dorama|k-?drama|c-?drama|j-?drama|asian|asi[aá]tic|coreana|turca|turkish)")
+    private val DOC = Regex("(?i)(documental|documentar|docu|national geographic|nat geo|discovery|history)")
+    fun tags(kind: Int, grp: String, name: String): Int {
+        if (kind == NatDb.LIVE) return 0
+        var t = 0
+        if (ANI.containsMatchIn(grp)) t = t or ANIME
+        if (NOV.containsMatchIn(grp)) t = t or NOVELA
+        if (DOR.containsMatchIn(grp)) t = t or DORAMA
+        if (DOC.containsMatchIn(grp)) t = t or DOCU
+        if (Rules.kids(kind, grp, name)) t = t or KIDS
+        return t
+    }
+    /** Plataforma (por la categoría o el nombre que trae la lista) */
+    val PLATS = listOf(
+        "netflix" to Regex("(?i)netflix"), "disney" to Regex("(?i)disney"), "max" to Regex("(?i)\\bhbo\\b|\\bmax\\b"),
+        "prime" to Regex("(?i)prime ?video|amazon"), "apple" to Regex("(?i)apple ?tv"), "paramount" to Regex("(?i)paramount"),
+        "star" to Regex("(?i)star ?\\+|star plus"), "crunchyroll" to Regex("(?i)crunchyroll"), "vix" to Regex("(?i)\\bvix\\b"),
+        "hulu" to Regex("(?i)\\bhulu\\b"), "peacock" to Regex("(?i)peacock"), "pluto" to Regex("(?i)pluto"), "discovery" to Regex("(?i)discovery ?\\+"),
+        "mubi" to Regex("(?i)\\bmubi\\b"), "starz" to Regex("(?i)\\bstarz\\b"), "showtime" to Regex("(?i)showtime"), "amc" to Regex("(?i)\\bamc\\b"), "viki" to Regex("(?i)\\bviki\\b"))
+    fun plat(grp: String, name: String): String = PLATS.firstOrNull { it.second.containsMatchIn(grp) }?.first.orEmpty()
 }

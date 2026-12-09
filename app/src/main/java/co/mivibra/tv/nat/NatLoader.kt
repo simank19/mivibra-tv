@@ -32,7 +32,7 @@ object NatLoader {
     fun lists(ctx: Context): JSONArray = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
 
     /** Sube cuando cambia cómo se guardan los enlaces: obliga a leer las listas otra vez */
-    private const val FMT = "2"
+    private const val FMT = "3"
     fun needsLoad(ctx: Context): Boolean {
         val db = NatDb.get(ctx); val ls = lists(ctx)
         if (db.meta("fmt") != FMT) return true
@@ -69,6 +69,7 @@ object NatLoader {
             } catch (e: Exception) { errs.add(name + ": " + (e.message ?: "no se pudo leer")) }
         }
         db.setMeta("fmt", FMT)
+        try { db.rebuildFts() } catch (_: Exception) {}
         return errs
     }
 
@@ -99,7 +100,7 @@ object NatLoader {
             }
             w.done()
         } catch (e: Exception) { w.fail() }
-        if (last) { db.setMeta("imp:$list", "1"); db.setMeta("ts:$list", System.currentTimeMillis().toString()) }
+        if (last) { db.setMeta("imp:$list", "1"); db.setMeta("ts:$list", System.currentTimeMillis().toString()); try { db.rebuildFts() } catch (_: Exception) {} }
     }
     /** Enlace que el reproductor sabe abrir: http… o un pedido al portal MAC ("stk:" + datos) */
     private fun playable(o: JSONObject): String? {
@@ -111,10 +112,22 @@ object NatLoader {
     // ---------------- M3U ----------------
     private val ATTR = Regex("([a-zA-Z-]+)=\"([^\"]*)\"")
     private val SXE = Regex("(?i)^(.*?)[\\s._-]*S(\\d{1,2})[\\s._-]*E(\\d{1,4})")
+    // Otras formas de capítulo: 1x05, T1E05, "- E1 Título", "Capítulo 3", "Episodio 4", "Ep. 2"
+    private val EPX = listOf(
+        Regex("(?i)^(.*?)[\\s._-]+(\\d{1,2})x(\\d{1,3})\\b"),
+        Regex("(?i)^(.*?)[\\s._-]*T(\\d{1,2})[\\s._-]*E(\\d{1,4})\\b"),
+        Regex("(?i)^(.*?)[\\s._-]+(?:E|EP|Ep\\.|Cap\\.?|Cap[ií]tulo|Episodio)\\s*(\\d{1,4})\\b"))
+    /** (serie, temporada, capítulo) si el nombre es de un capítulo */
+    fun epOf(name: String): Triple<String, Int, Int>? {
+        SXE.find(name)?.let { m -> val show = m.groupValues[1].trim(' ', '-', '|', ':', '.'); if (show.isNotBlank()) return Triple(show, m.groupValues[2].toIntOrNull() ?: 1, m.groupValues[3].toIntOrNull() ?: 1) }
+        EPX.forEachIndexed { i, rx -> rx.find(name)?.let { m -> val show = m.groupValues[1].trim(' ', '-', '|', ':', '.')
+            if (show.length >= 2) return if (i == 2) Triple(show, 1, m.groupValues[2].toIntOrNull() ?: 1) else Triple(show, m.groupValues[2].toIntOrNull() ?: 1, m.groupValues[3].toIntOrNull() ?: 1) } }
+        return null
+    }
 
     private fun kindOf(url: String, grp: String, name: String): Int {
         val u = url.lowercase(); val g = norm(grp)
-        if ("/series/" in u || SXE.containsMatchIn(name) || Regex("\\b(series?|temporada|season|novelas?|anime)\\b").containsMatchIn(g)) return NatDb.SERIES
+        if ("/series/" in u || epOf(name) != null || Regex("\\b(series?|temporada|season|novelas?|anime)\\b").containsMatchIn(g)) return NatDb.SERIES
         if ("/movie/" in u || Regex("\\.(mp4|mkv|avi|mov)(\\?|$)").containsMatchIn(u) || Regex("\\b(peliculas?|movies?|films?|cine|vod)\\b").containsMatchIn(g)) return NatDb.MOVIE
         return NatDb.LIVE
     }
@@ -149,11 +162,11 @@ object NatLoader {
                     val kind = kindOf(t, grp, name)
                     ord++
                     if (kind == NatDb.SERIES) {
-                        val m = SXE.find(name)
-                        val show = (m?.groupValues?.get(1)?.trim()?.ifBlank { null } ?: name).trim()
+                        val e = epOf(name)
+                        val show = (e?.first ?: name).trim()
                         val sid = list + ":s:" + norm(show)
                         if (seriesSeen.add(sid)) w.item(sid, NatDb.SERIES, show, grp, logo, "", list, ord)
-                        w.ep(sid, m?.groupValues?.get(2)?.toIntOrNull() ?: 1, m?.groupValues?.get(3)?.toIntOrNull() ?: ord, name, tu, logo)
+                        w.ep(sid, e?.second ?: 1, e?.third ?: ord, name.removePrefix(show).trim(' ', '-', '|', ':').ifBlank { name }, tu, logo)
                     } else w.item(list + ":" + t.hashCode() + ":" + ord, kind, name, grp, logo, tu, list, ord, "", attrs["tvg-id"].orEmpty())
                     if (ord % 5000 == 0) progress("$lname: ${"%,d".format(ord)} títulos…")
                 }

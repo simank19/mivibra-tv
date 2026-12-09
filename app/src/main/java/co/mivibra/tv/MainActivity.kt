@@ -193,6 +193,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleViewIntent(intent)
+        // Al volver a abrir desde el menú de la TV se cerraba la versión nativa (la app vuelve al inicio de su pila)
+        // y aparecía la normal: ahora vuelve a la nativa, igual que al encenderla
+        if (intent.action == Intent.ACTION_MAIN && !co.mivibra.tv.nat.NatActivity.open && co.mivibra.tv.nat.NatActivity.autoStart(this))
+            startActivity(Intent(this, co.mivibra.tv.nat.NatActivity::class.java))
     }
 
     private fun handleViewIntent(i: Intent?) {

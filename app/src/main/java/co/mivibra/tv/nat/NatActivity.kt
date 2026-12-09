@@ -108,6 +108,7 @@ private fun NatApp(onClose: () -> Unit) {
     var ver by remember { mutableIntStateOf(0) }          // sube cuando termina de cargar: las filas se vuelven a leer
     var series by remember { mutableStateOf<NatDb.Item?>(null) }
     var detail by remember { mutableStateOf<NatDb.Item?>(null) }
+    var coll by remember { mutableStateOf<String?>(null) }
     val tick by NatPlay.tick
 
     val profiles = remember { Profiles.all(ctx) }
@@ -138,7 +139,9 @@ private fun NatApp(onClose: () -> Unit) {
     }
     val me = who!!
 
-    BackHandler(enabled = series != null || detail != null || tab != 0) { if (series != null) series = null else if (detail != null) detail = null else tab = 0 }
+    // Atrás en el Inicio sale de la app (antes dejaba ver la versión normal que está detrás)
+    val act = ctx as? android.app.Activity
+    BackHandler(enabled = true) { if (coll != null) coll = null else if (series != null) series = null else if (detail != null) detail = null else if (tab != 0) tab = 0 else act?.moveTaskToBack(true) }
     val go: (NatDb.Item) -> Unit = { open(ctx, it, onSeries = { s -> series = s }, onMovie = { m -> detail = m }) }
 
     val navFirst = remember { FocusRequester() }
@@ -163,7 +166,7 @@ private fun NatApp(onClose: () -> Unit) {
                     errors.forEach { Text(it, color = Color(0xFFFFB13D), fontSize = 13.sp) }
                     key(ver) {
                         when (tab) {
-                            0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }) }
+                            0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k -> coll = k }) }
                             1 -> LiveScreen(onOpen = go)
                             2 -> KindScreen(NatDb.MOVIE, onOpen = go)
                             3 -> KindScreen(NatDb.SERIES, onOpen = go)
@@ -173,6 +176,7 @@ private fun NatApp(onClose: () -> Unit) {
                     }
                 }
             }
+            coll?.let { k -> Box(Modifier.fillMaxSize().background(BG)) { CollectionScreen(k, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) } }
             detail?.let { DetailScreen(it, onClose = { detail = null }) }
             if (askAdult) PinDialog("PIN +18", Profiles.adultPin(ctx), onOk = { askAdult = false; adult = true }, onCancel = { askAdult = false })
             series?.let { SeriesScreen(it, onClose = { series = null }) }
@@ -218,7 +222,7 @@ private fun Pill(text: String, selected: Boolean, modifier: Modifier = Modifier,
 
 // ---------------- Inicio: filas por categoría (cada fila se lee de la base solo cuando aparece) ----------------
 @Composable
-private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Unit) {
+private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Unit, onExplore: (String) -> Unit) {
     val ctx = LocalContext.current
     var rows by remember { mutableStateOf<List<Triple<Int, String, String>>>(emptyList()) }
     LaunchedEffect(Unit) {
@@ -243,6 +247,7 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
     if (rows.isEmpty()) { Empty(); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
         if (picks.isNotEmpty()) item(key = "hero") { Hero(picks, onOpen, onPlay) }
+        item(key = "explore") { ExploreChips(onExplore) }
         items(rows, key = { it.first.toString() + "|" + it.second + "|" + it.third }) { (kind, grp, title) -> CatRow(kind, grp, title, onOpen) }
     }
 }
@@ -279,6 +284,9 @@ private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
     val w = if (live) 220.dp else 150.dp; val h = if (live) 124.dp else 225.dp
     val ctx = LocalContext.current
     var foc by remember { mutableStateOf(false) }
+    // Sin carátula en la lista: se busca en TMDB (queda guardada)
+    var img by remember(it.id) { mutableStateOf(it.logo) }
+    if (img.isBlank() && !live) LaunchedEffect(it.id) { withContext(Dispatchers.IO) { NatTmdb.info(ctx, it) }?.poster?.takeIf { p -> p.isNotBlank() }?.let { p -> img = p } }
     Surface(
         onClick = { onOpen(it) },
         modifier = Modifier.width(w).onFocusChanged { f -> foc = f.isFocused },
@@ -291,8 +299,8 @@ private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
         Column {
             Box(Modifier.fillMaxWidth().height(h).background(if (live) Color(0xFF15161A) else Color(0xFF1A1C21))) {
                 Text(it.name, color = Color(0xFF8A8F98), fontSize = 13.sp, maxLines = 3, modifier = Modifier.align(Alignment.Center).padding(8.dp))
-                if (it.logo.isNotBlank()) AsyncImage(
-                    model = ImageRequest.Builder(ctx).data(it.logo).size(if (live) 330 else 300, if (live) 186 else 450).crossfade(false).build(),
+                if (img.isNotBlank()) AsyncImage(
+                    model = ImageRequest.Builder(ctx).data(img).size(if (live) 330 else 300, if (live) 186 else 450).crossfade(false).build(),
                     contentDescription = it.name, contentScale = if (live) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().then(if (live) Modifier.padding(16.dp) else Modifier))
                 if (foc) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(ACCENT))
@@ -427,6 +435,13 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit) {
                     } else Pill("▶ Reproducir", true, Modifier.focusRequester(first)) { play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }
                     FavPill(m)
                     Pill("Volver", false) { onClose() }
+                }
+                // Otras fuentes del mismo título (otra lista o calidad)
+                var src by remember(m.id) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+                LaunchedEffect(m.id) { src = withContext(Dispatchers.IO) { NatDb.get(ctx).sources(m) }.filter { s -> s.id != m.id } }
+                if (src.isNotEmpty()) Row(Modifier.padding(top = 12.dp)) {
+                    Text("Otras fuentes:", color = Color(0xFFA39C94), fontSize = 14.sp, modifier = Modifier.padding(end = 10.dp, top = 8.dp))
+                    src.take(5).forEachIndexed { i, s -> Pill("Fuente " + (i + 2) + (s.grp.takeIf { g -> g.isNotBlank() }?.let { g -> " · " + g.take(14) } ?: ""), false) { play(ctx, listOf(Triple(s.url, s.name, s.grp)), 0, false, m) } }
                 }
             }
         }
@@ -609,7 +624,9 @@ private fun PinDialog(title: String, hash: String, onOk: () -> Unit, onCancel: (
     }
 }
 
-// ---------------- En vivo con guía: ahora y después en cada canal ----------------
+// ---------------- En vivo: guía en cuadrícula (canal a la izquierda, programas por hora a la derecha) ----------------
+private const val SPAN = 3 * 3600_000L   // 3 horas visibles
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
@@ -617,29 +634,30 @@ private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
     var groups by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var sel by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
-    var limit by remember(sel) { mutableIntStateOf(80) }
+    var limit by remember(sel) { mutableIntStateOf(60) }
     LaunchedEffect(Unit) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).groups(NatDb.LIVE) }; if (sel.isEmpty()) sel = groups.firstOrNull()?.first.orEmpty() }
     LaunchedEffect(sel, limit) { if (sel.isNotEmpty()) items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(NatDb.LIVE, sel, limit) } }
     if (groups.isEmpty()) { Empty(); return }
-    val wide = LocalConfiguration.current.screenWidthDp >= 700
-    Row(Modifier.fillMaxSize().padding(start = if (wide) 30.dp else 10.dp, top = 8.dp)) {
-        LazyColumn(Modifier.width(if (wide) 240.dp else 120.dp).fillMaxHeight(), contentPadding = PaddingValues(bottom = 40.dp)) {
-            items(groups, key = { it.first }) { (g, n) ->
-                Surface(onClick = { sel = g }, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 4.dp),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = if (g == sel) Color(0x26FFFFFF) else Color.Transparent, contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(g, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(n.toString(), fontSize = 12.sp, color = Color(0xFF8A8F98))
-                    }
-                }
+    // Ventana: desde la media hora actual, 3 horas
+    val from = remember { val n = System.currentTimeMillis(); n - n % (30 * 60_000L) }
+    val tf = remember { SimpleDateFormat("h:mm a", java.util.Locale("es")) }
+    Column(Modifier.fillMaxSize()) {
+        // Categorías arriba (más espacio para la guía)
+        LazyRow(contentPadding = PaddingValues(end = 30.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(groups, key = { it.first }) { (g, n) -> Pill("$g · $n", g == sel) { sel = g } }
+        }
+        // Horas
+        Row(Modifier.padding(end = 30.dp, bottom = 6.dp)) {
+            Spacer(Modifier.width(250.dp))
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val w = maxWidth
+                (0 until 6).forEach { k -> Text(tf.format(java.util.Date(from + k * 30 * 60_000L)), color = Color(0xFFA39C94), fontSize = 13.sp, modifier = Modifier.offset(x = w * (k / 6f))) }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 30.dp, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(end = 30.dp, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(items, key = { _, it -> it.id }) { i, it ->
-                if (i == items.size - 15 && items.size >= limit) LaunchedEffect(limit) { limit += 80 }
-                ChannelRow(it, onOpen)
+                if (i == items.size - 15 && items.size >= limit) LaunchedEffect(limit) { limit += 60 }
+                EpgRow(it, i + 1, from, onOpen)
             }
         }
     }
@@ -647,38 +665,51 @@ private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun ChannelRow(ch: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
+private fun EpgRow(ch: NatDb.Item, num: Int, from: Long, onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
     var pr by remember(ch.id) { mutableStateOf<List<NatDb.Prog2>>(emptyList()) }
-    LaunchedEffect(ch.id) { pr = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); db.nowNext(db.tvgOf(ch.id)) } }
-    var focused by remember { mutableStateOf(false) }
-    val tf = remember { SimpleDateFormat("h:mm a", java.util.Locale("es")) }
-    Surface(onClick = { onOpen(ch) }, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF16181C), contentColor = Color.White, focusedContainerColor = Color(0xFF2A2D34), focusedContentColor = Color.White),
+    LaunchedEffect(ch.id) { pr = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); db.window(db.tvgOf(ch.id), from, from + SPAN) } }
+    var foc by remember { mutableStateOf(false) }
+    val now = System.currentTimeMillis()
+    Surface(onClick = { onOpen(ch) }, modifier = Modifier.fillMaxWidth().height(64.dp).onFocusChanged { foc = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x0DFFFFFF), focusedContainerColor = Color(0x1FFFFFFF)),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(2.dp, ACCENT))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(96.dp, 54.dp).background(Color(0xFF0D0E11), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-                if (ch.logo.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(ch.logo).size(200, 112).build(), ch.name, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
-                else Text(ch.name.take(3), color = Color(0xFF8A8F98), fontSize = 13.sp)
-            }
-            Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                Text(ch.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val now = pr.firstOrNull { it.start <= System.currentTimeMillis() }
-                val next = pr.firstOrNull { it.start > System.currentTimeMillis() }
-                if (now != null) {
-                    Text("Ahora: " + now.title, fontSize = 14.sp, color = Color(0xFFD6D9DC), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val f = ((System.currentTimeMillis() - now.start).toFloat() / (now.stop - now.start).coerceAtLeast(1)).coerceIn(0f, 1f)
-                    Box(Modifier.padding(top = 4.dp).width(220.dp).height(3.dp).background(Color(0x33FFFFFF))) { Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(ACCENT)) }
-                    if (focused && now.descr.isNotBlank()) Text(now.descr, fontSize = 13.sp, color = Color(0xFFB8BCC4), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            // Canal: número, logo y nombre
+            Row(Modifier.width(250.dp).padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(num.toString(), color = Color(0xFFA39C94), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(30.dp))
+                Box(Modifier.size(70.dp, 42.dp).background(Color(0xFF15161A), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    if (ch.logo.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(ch.logo).size(160, 96).build(), ch.name, Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
+                    else Text(ch.name.take(3), color = Color(0xFF8A8F98), fontSize = 12.sp)
                 }
-                if (next != null) Text(tf.format(java.util.Date(next.start)) + "  " + next.title, fontSize = 13.sp, color = Color(0xFF8A8F98), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(ch.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+            }
+            // Programas en el tiempo
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp, horizontal = 4.dp)) {
+                val w = maxWidth
+                if (pr.isEmpty()) Box(Modifier.fillMaxSize().background(Color(0x0AFFFFFF), RoundedCornerShape(8.dp)), contentAlignment = Alignment.CenterStart) {
+                    Text("Sin guía para este canal", color = Color(0xFF6F6A64), fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp)) }
+                pr.forEach { p ->
+                    val a = ((p.start - from).coerceAtLeast(0).toFloat() / SPAN).coerceIn(0f, 1f)
+                    val b = ((p.stop - from).toFloat() / SPAN).coerceIn(0f, 1f)
+                    if (b > a) {
+                        val live = p.start <= now && p.stop > now
+                        Box(Modifier.offset(x = w * a).width(w * (b - a) - 3.dp).fillMaxHeight()
+                            .background(if (live) (if (foc) ACCENT.copy(alpha = .55f) else ACCENT.copy(alpha = .28f)) else Color(0x14FFFFFF), RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.CenterStart) {
+                            Text(p.title, color = Color.White, fontSize = 13.sp, fontWeight = if (live) FontWeight.Bold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
+                        }
+                    }
+                }
+                // Línea de "ahora"
+                val x = ((now - from).toFloat() / SPAN).coerceIn(0f, 1f)
+                Box(Modifier.offset(x = w * x).width(2.dp).fillMaxHeight().background(Color.White))
             }
         }
     }
 }
-
 
 // ---------------- Mi lista ----------------
 @Composable
@@ -690,5 +721,102 @@ private fun FavScreen(onOpen: (NatDb.Item) -> Unit) {
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(items, key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
+    }
+}
+
+
+// ---------------- Explorar: plataformas, anime, doramas, novelas, infantil, documentales ----------------
+private val EXPLORE = listOf("plat" to "Plataformas", "tag:${Cls.ANIME}" to "Anime", "tag:${Cls.DORAMA}" to "Doramas", "tag:${Cls.NOVELA}" to "Novelas", "tag:${Cls.KIDS}" to "Infantil", "tag:${Cls.DOCU}" to "Documentales")
+private fun exploreName(k: String): String = EXPLORE.firstOrNull { it.first == k }?.second ?: Cls.PLATS.firstOrNull { "plat:" + it.first == k }?.first?.let { PLAT_NAME[it] ?: it } ?: ""
+private val PLAT_NAME = mapOf("netflix" to "Netflix", "disney" to "Disney+", "max" to "Max", "prime" to "Prime Video", "apple" to "Apple TV+", "paramount" to "Paramount+",
+    "star" to "Star+", "crunchyroll" to "Crunchyroll", "vix" to "ViX", "hulu" to "Hulu", "peacock" to "Peacock", "pluto" to "Pluto TV", "discovery" to "Discovery+",
+    "mubi" to "MUBI", "starz" to "Starz", "showtime" to "Showtime", "amc" to "AMC+", "viki" to "Viki")
+private val PLAT_FILE = mapOf("netflix" to "netflix.svg", "disney" to "disney.svg", "max" to "max.svg", "prime" to "prime.svg", "apple" to "apple.svg", "paramount" to "paramount.svg",
+    "star" to "star.png", "crunchyroll" to "crunchyroll.svg", "vix" to "vix.png", "hulu" to "hulu.svg", "peacock" to "peacock.svg", "pluto" to "pluto.png", "discovery" to "discovery.png",
+    "mubi" to "mubi.svg", "starz" to "starz.svg", "showtime" to "showtime.svg", "amc" to "amc.png", "viki" to "viki.png")
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ExploreChips(onExplore: (String) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(EXPLORE) { (k, t) ->
+            var foc by remember { mutableStateOf(false) }
+            Surface(onClick = { onExplore(k) }, modifier = Modifier.onFocusChanged { foc = it.isFocused },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x14FFFFFF), focusedContainerColor = Color.White),
+                border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x21FFFFFF)))),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
+                Text(t, color = if (foc) Color.Black else Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (String) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val title = exploreName(k)
+    Column(Modifier.fillMaxSize().padding(start = 40.dp, top = 22.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("‹ Volver", false) { onBack() }
+            Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp))
+        }
+        when {
+            k == "plat" -> {
+                // Plataformas detectadas en tus listas, con su logo
+                var plats by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+                LaunchedEffect(Unit) { plats = withContext(Dispatchers.IO) { NatDb.get(ctx).platforms() } }
+                val loader = remember { coil.ImageLoader.Builder(ctx).components { add(coil.decode.SvgDecoder.Factory()) }.build() }
+                if (plats.isEmpty()) Text("Tus listas no traen categorías de plataformas (Netflix, Disney+, Max…).", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
+                LazyVerticalGrid(GridCells.Adaptive(220.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, end = 40.dp, bottom = 60.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    itemsIndexed(plats, key = { _, p -> p.first }) { _, (p, n) ->
+                        Surface(onClick = { onKey("plat:$p") }, modifier = Modifier.height(124.dp),
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x2EFFFFFF)),
+                            border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x21FFFFFF))), focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
+                            Column(Modifier.fillMaxSize().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                PLAT_FILE[p]?.let { f -> AsyncImage(model = ImageRequest.Builder(ctx).data("file:///android_asset/www/img/brands/$f").build(), contentDescription = PLAT_NAME[p], imageLoader = loader, modifier = Modifier.height(54.dp).fillMaxWidth(), contentScale = ContentScale.Fit) }
+                                Text((PLAT_NAME[p] ?: p) + " · " + n, color = Color(0xFFD6D9DC), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            k.startsWith("plat:") -> {
+                val p = k.removePrefix("plat:")
+                LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
+                    item { FetchRow("Películas", onOpen) { NatDb.get(ctx).byPlat(p, NatDb.MOVIE, 40) } }
+                    item { FetchRow("Series", onOpen) { NatDb.get(ctx).byPlat(p, NatDb.SERIES, 40) } }
+                }
+            }
+            else -> {
+                val tag = k.removePrefix("tag:").toIntOrNull() ?: 0
+                var groups by remember(k) { mutableStateOf<List<Pair<String, Int>>?>(null) }
+                LaunchedEffect(k) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).tagGroups(tag) } }
+                val g = groups
+                if (g != null && g.isEmpty()) Text("Tus listas no traen contenido de esta sección.", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
+                LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
+                    item(key = "all") { FetchRow("Todo", onOpen) { NatDb.get(ctx).byTag(tag, 40) } }
+                    items(g.orEmpty(), key = { it.first }) { (name, _) -> FetchRow(name, onOpen) { NatDb.get(ctx).byTagGroup(tag, name, 40) } }
+                }
+            }
+        }
+    }
+}
+
+/** Fila con título que se llena desde la base solo cuando aparece en pantalla */
+@Composable
+private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, load: () -> List<NatDb.Item>) {
+    var items by remember(title) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    LaunchedEffect(title) { items = withContext(Dispatchers.IO) { load() } }
+    if (items.isEmpty()) return
+    Column(Modifier.padding(top = 14.dp)) {
+        Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(items, key = { it.id }) { Poster(it, onOpen) }
+        }
     }
 }
