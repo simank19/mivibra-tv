@@ -32,7 +32,7 @@ object NatUpdate {
         try {
             val c = Net.open("https://api.github.com/repos/$REPO/releases?per_page=8", mapOf("Accept" to "application/vnd.github+json"), 15000)
             try {
-                val a = org.json.JSONArray(c.inputStream.bufferedReader().readText())
+                val a = org.json.JSONArray(Net.body(c).bufferedReader().readText())
                 for (i in 0 until a.length()) {
                     val r = a.optJSONObject(i) ?: continue
                     val n = Regex("^build-(\\d+)$").find(r.optString("tag_name"))?.groupValues?.get(1)?.toIntOrNull() ?: continue
@@ -43,7 +43,7 @@ object NatUpdate {
         } catch (_: Exception) {}
         return try {
             val c = Net.open("https://github.com/$REPO/releases.atom", emptyMap(), 15000)
-            val t = try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+            val t = try { Net.body(c).bufferedReader().readText() } finally { c.disconnect() }
             val n = Regex("releases/tag/build-(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: return null
             Rel(n, "https://github.com/$REPO/releases/download/build-$n/" + file(n))
         } catch (_: Exception) { null }

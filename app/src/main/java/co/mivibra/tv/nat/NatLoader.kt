@@ -159,7 +159,7 @@ object NatLoader {
         val w = db.writer(); var ord = 0
         val seriesSeen = HashSet<String>()
         try {
-            BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8), 64 * 1024).use { r ->
+            BufferedReader(InputStreamReader(Net.body(c), Charsets.UTF_8), 64 * 1024).use { r ->
                 var inf: String? = null; var ua = ""; var ref = ""
                 while (true) {
                     val line = r.readLine() ?: break
@@ -199,7 +199,7 @@ object NatLoader {
     // ---------------- Xtream ----------------
     private fun api(host: String, u: String, p: String, action: String, extra: String = ""): String {
         val c = Net.open(host.trimEnd('/') + "/player_api.php?username=" + enc(u) + "&password=" + enc(p) + "&action=" + action + extra, timeoutMs = 45000)
-        try { if (c.responseCode >= 400) throw Exception("el servidor respondió " + c.responseCode); return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+        try { if (c.responseCode >= 400) throw Exception("el servidor respondió " + c.responseCode); return Net.body(c).bufferedReader().readText() } finally { c.disconnect() }
     }
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
@@ -233,7 +233,7 @@ object NatLoader {
                 db.keepTmp(list, tmp)
                 val w = db.writer(); var n = 0
                 try {
-                    val r = android.util.JsonReader(java.io.InputStreamReader(c.inputStream, Charsets.UTF_8))
+                    val r = android.util.JsonReader(java.io.InputStreamReader(Net.body(c), Charsets.UTF_8))
                     r.isLenient = true
                     if (r.peek() != android.util.JsonToken.BEGIN_ARRAY) { r.close(); w.done(); failed++; continue }
                     r.beginArray()

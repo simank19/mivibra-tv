@@ -85,7 +85,7 @@ object NatTmdb {
         val bearer = key.startsWith("eyJ")
         val url = "https://api.themoviedb.org/3$path?language=es-MX$params" + (if (bearer) "" else "&api_key=" + java.net.URLEncoder.encode(key, "UTF-8"))
         val c = Net.open(url, if (bearer) mapOf("Authorization" to "Bearer $key", "Accept" to "application/json") else emptyMap(), 15000)
-        try { return JSONObject(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
+        try { return JSONObject(Net.body(c).bufferedReader().readText()) } finally { c.disconnect() }
     }
 
     private fun parse(h: JSONObject, kind: Int): Info {
