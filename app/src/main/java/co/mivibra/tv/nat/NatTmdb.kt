@@ -9,6 +9,24 @@ object NatTmdb {
     data class Info(val title: String, val overview: String, val poster: String, val backdrop: String, val rating: Double, val year: String, val genres: String, val id: Int = 0, val tv: Boolean = false)
     data class Person(val name: String, val role: String, val photo: String)
 
+    /** Lo más visto hoy en TMDB (título, año, fondo). Se guarda 6 horas */
+    data class Trend(val title: String, val year: String, val backdrop: String, val poster: String)
+    fun trending(ctx: Context, tv: Boolean): List<Trend> {
+        val k = key(ctx); if (k.isBlank()) return emptyList()
+        val db = NatDb.get(ctx); val ck = "trend:" + (if (tv) "tv" else "mv")
+        val at = db.meta("$ck:at")?.toLongOrNull() ?: 0L
+        val raw = db.meta(ck)?.takeIf { System.currentTimeMillis() - at < 6 * 3600_000L } ?: try {
+            val o = get(k, if (tv) "/trending/tv/day" else "/trending/movie/day", "")
+            (o.optJSONArray("results") ?: org.json.JSONArray()).toString().also { db.setMeta(ck, it); db.setMeta("$ck:at", System.currentTimeMillis().toString()) }
+        } catch (_: Exception) { db.meta(ck) ?: return emptyList() }
+        val a = try { org.json.JSONArray(raw) } catch (_: Exception) { return emptyList() }
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { h ->
+            Trend(h.optString(if (tv) "name" else "title"), h.optString(if (tv) "first_air_date" else "release_date").take(4),
+                h.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w780" + it }.orEmpty(),
+                h.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w342" + it }.orEmpty())
+        }
+    }
+
     /** Actores y actrices (los 12 principales). Se guarda: se pide una sola vez */
     fun cast(ctx: Context, info: Info): List<Person> {
         val k = key(ctx); if (k.isBlank() || info.id == 0) return emptyList()

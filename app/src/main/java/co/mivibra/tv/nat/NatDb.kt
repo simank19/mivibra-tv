@@ -177,6 +177,13 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind=? AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
     fun latest(kind: Int, limit: Int) = cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND logo<>''$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString()))
     fun count(kind: Int): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM items WHERE kind=?$F", arrayOf(kind.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    /** Sugerido: títulos con carátula al azar (cambia cada vez) */
+    fun suggested(limit: Int) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND logo<>''$F GROUP BY dk ORDER BY RANDOM() LIMIT $limit", arrayOf())
+    /** Busca un título del catálogo por su nombre (para el Top 10 de TMDB) */
+    fun findTitle(kind: Int, title: String, year: String): Item? {
+        val t = norm(NatTmdb.clean(title).first); if (t.isBlank()) return null
+        return cur("SELECT $COLS FROM items WHERE kind=? AND (dk=? OR dk LIKE ?)$F ORDER BY CASE WHEN dk=? THEN 0 ELSE 1 END, ord LIMIT 1", arrayOf(kind.toString(), "$t|$year", "$t|%", "$t|$year")).firstOrNull()
+    }
     /** Estrenos: títulos de este año y el anterior */
     fun estrenos(kind: Int, limit: Int): List<Item> {
         val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)

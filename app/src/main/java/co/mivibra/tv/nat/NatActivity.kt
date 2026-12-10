@@ -258,7 +258,6 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
         rows = withContext(Dispatchers.IO) {
             // Orden del Inicio: lo tuyo, estrenos, recién agregado, secciones (anime, doramas…), categorías y canales
             val db = NatDb.get(ctx); val out = ArrayList<Triple<Int, String, String>>()
-            if (db.progress(1).isNotEmpty()) out.add(Triple(-1, "", "Continuar viendo"))
             if (db.favs().isNotEmpty()) out.add(Triple(-2, "", "Mi lista"))
             if (db.estrenos(NatDb.MOVIE, 1).isNotEmpty()) out.add(Triple(-3, "", "Películas de estreno"))
             if (db.estrenos(NatDb.SERIES, 1).isNotEmpty()) out.add(Triple(-4, "", "Series de estreno"))
@@ -282,6 +281,12 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
         if (picks.isNotEmpty()) item(key = "hero") { Hero(picks, onOpen, onPlay) }
         item(key = "moments") { Moments(onExplore) }
+        item(key = "chips") { FilterChips(onExplore) }
+        item(key = "sug") { FetchRow("Sugerido para ti", onOpen) { NatDb.get(ctx).suggested(24) } }
+        item(key = "t10m") { Top10Row(false, onOpen) }
+        item(key = "t10s") { Top10Row(true, onOpen) }
+        item(key = "live") { LiveRow(onExplore, onOpen) }
+        item(key = "cont") { ContinueRow() }
         items(rows, key = { it.first.toString() + "|" + it.second + "|" + it.third }) { (kind, grp, title) -> CatRow(kind, grp, title, onOpen) }
     }
 }
@@ -314,30 +319,36 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
-    // Solo la carátula (como en las versiones anteriores); el nombre sale si no hay imagen o en los canales
+    // Como la app: carátula y abajo el nombre con «año · tipo» (canales: número y categoría)
     val live = it.kind == NatDb.LIVE
-    val w = if (live) 150.dp else 108.dp; val h = if (live) 84.dp else 162.dp
+    val w = if (live) 168.dp else 112.dp; val h = if (live) 94.dp else 168.dp
     val ctx = LocalContext.current
     var img by remember(it.id) { mutableStateOf(it.logo) }
     if (img.isBlank() && !live) LaunchedEffect(it.id) { withContext(Dispatchers.IO) { NatTmdb.info(ctx, it) }?.poster?.takeIf { p -> p.isNotBlank() }?.let { p -> img = p } }
-    Column(Modifier.width(w)) {
-        Surface(
-            onClick = { onOpen(it) },
-            modifier = Modifier.size(w, h),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1A1C21), focusedContainerColor = Color(0xFF1A1C21)),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                Text(it.name, color = Color(0xFF8A8F98), fontSize = 12.sp, maxLines = 3, modifier = Modifier.align(Alignment.Center).padding(6.dp))
+    val year = Regex("\\((19|20)\\d{2}\\)").find(it.name)?.value?.trim('(', ')')
+    val sub = if (live) it.grp else listOfNotNull(year, if (it.kind == NatDb.SERIES) "Serie" else "Película").joinToString(" · ")
+    Surface(
+        onClick = { onOpen(it) },
+        modifier = Modifier.width(w),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x26FFFFFF)),
+        border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x1AFFFFFF))),
+            focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f)
+    ) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(h).background(Color(0xFF1A1C21))) {
+                Text(NatTmdb.clean(it.name).first, color = Color(0xFF8A8F98), fontSize = 11.sp, maxLines = 3, modifier = Modifier.align(Alignment.Center).padding(6.dp))
                 if (img.isNotBlank()) AsyncImage(
                     model = ImageRequest.Builder(ctx).data(img).size(if (live) 300 else 220, if (live) 168 else 330).crossfade(false).build(),
                     contentDescription = it.name, contentScale = if (live) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().then(if (live) Modifier.padding(12.dp) else Modifier))
             }
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(if (live) it.name else NatTmdb.clean(it.name).first, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, color = Color(0xFFA39C94), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        if (live) Text(it.name, color = Color(0xFFD6D9DC), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -957,6 +968,112 @@ private fun Moments(onGo: (String) -> Unit) {
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(t, color = if (foc) Color.Black else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
                         Text(sub, color = if (foc) Color(0xFF444444) else Color(0xFFD6D9DC), fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+// ---------------- Filtros (como la app): Todo, Películas, Series, Anime… ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun FilterChips(onGo: (String) -> Unit) {
+    val list = listOf("tab:0" to "Todo", "tab:2" to "Películas", "tab:3" to "Series", "tag:${Cls.ANIME}" to "Anime", "tag:${Cls.DORAMA}" to "Doramas",
+        "tag:${Cls.NOVELA}" to "Novelas", "tag:${Cls.KIDS}" to "Infantil", "tag:${Cls.DOCU}" to "Documentales", "plat" to "Plataformas")
+    LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 14.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(list) { (k, t) -> Pill(t, k == "tab:0") { onGo(k) } }
+    }
+}
+
+// ---------------- Top 10 de hoy (TMDB) con lo que tienes en tus listas ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun Top10Row(tv: Boolean, onOpen: (NatDb.Item) -> Unit) {
+    val ctx = LocalContext.current
+    var list by remember(tv) { mutableStateOf<List<Pair<NatDb.Item, NatTmdb.Trend>>>(emptyList()) }
+    LaunchedEffect(tv) { list = withContext(Dispatchers.IO) { val db = NatDb.get(ctx)
+        NatTmdb.trending(ctx, tv).mapNotNull { t -> db.findTitle(if (tv) NatDb.SERIES else NatDb.MOVIE, t.title, t.year)?.let { it to t } }.distinctBy { it.first.id }.take(10) } }
+    if (list.isEmpty()) return
+    Column(Modifier.padding(top = 16.dp)) {
+        Text(if (tv) "Top 10 series de hoy" else "Top 10 películas de hoy", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(list, key = { _, p -> p.first.id }) { i, (it, t) ->
+                Surface(onClick = { onOpen(it) }, modifier = Modifier.size(300.dp, 168.dp),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1A1C21), focusedContainerColor = Color(0xFF1A1C21)),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
+                    Box(Modifier.fillMaxSize()) {
+                        val img = t.backdrop.ifBlank { t.poster }
+                        if (img.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(img).size(600, 338).build(), t.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
+                        Row(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+                            Text((i + 1).toString(), color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 10.dp))
+                            Column(Modifier.padding(bottom = 12.dp)) {
+                                Text(t.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(t.year, color = Color(0xCCFFFFFF), fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------- En vivo (como la app): canales con número, logo, nombre y categoría ----------------
+@Composable
+private fun LiveRow(onGo: (String) -> Unit, onOpen: (NatDb.Item) -> Unit) {
+    val ctx = LocalContext.current
+    var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    var total by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { val db = NatDb.get(ctx); total = db.count(NatDb.LIVE); items = db.groups(NatDb.LIVE).firstOrNull()?.let { db.byGroup(NatDb.LIVE, it.first, 20) }.orEmpty() } }
+    if (items.isEmpty()) return
+    Column(Modifier.padding(top = 16.dp)) {
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp)) {
+            Text("En vivo", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("  $total canales", color = Color(0xFFA39C94), fontSize = 14.sp)
+        }
+        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(items, key = { it.id }) { Poster(it, onOpen) }
+            item(key = "all") { Pill("Ver todo ›", false) { onGo("tab:1") } }
+        }
+    }
+}
+
+// ---------------- Continuar viendo (como la app): imagen ancha, tiempo restante y barra de avance ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ContinueRow() {
+    val ctx = LocalContext.current
+    var list by remember { mutableStateOf<List<NatDb.Prog>>(emptyList()) }
+    LaunchedEffect(Unit) { list = withContext(Dispatchers.IO) { NatDb.get(ctx).progress(20) } }
+    if (list.isEmpty()) return
+    Column(Modifier.padding(top = 16.dp)) {
+        Text("Continuar viendo", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(list, key = { it.item.id }) { p ->
+                var img by remember(p.item.id) { mutableStateOf(p.item.logo) }
+                LaunchedEffect(p.item.id) { withContext(Dispatchers.IO) { NatTmdb.info(ctx, p.item) }?.backdrop?.takeIf { b -> b.isNotBlank() }?.let { b -> img = b } }
+                Surface(onClick = { resume(ctx, p.item) }, modifier = Modifier.width(250.dp),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x26FFFFFF)),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().height(140.dp).background(Color(0xFF1A1C21))) {
+                            if (img.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(img).size(500, 280).build(), p.item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Text(NatTmdb.clean(p.item.name).first + (if (p.item.kind == NatDb.SERIES) " · " + p.playTitle.substringBefore(' ').take(14) else ""), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val left = ((p.dur - p.pos) / 60000).coerceAtLeast(1)
+                            Text((if (left >= 60) "${left / 60} h ${left % 60} min" else "$left min") + " restantes", color = Color(0xFFA39C94), fontSize = 11.sp)
+                            Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).background(Color(0x33FFFFFF))) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth(if (p.dur > 0) (p.pos.toFloat() / p.dur).coerceIn(0f, 1f) else 0f).background(ACCENT))
+                            }
+                        }
                     }
                 }
             }
