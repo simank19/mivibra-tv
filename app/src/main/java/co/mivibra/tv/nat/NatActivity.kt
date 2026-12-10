@@ -838,7 +838,7 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
             k == "plat" -> {
                 // Plataformas detectadas en tus listas, con su logo
                 var plats by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
-                LaunchedEffect(Unit) { plats = (Mem.m["plats"] as? List<String>) ?: withContext(Dispatchers.IO) { NatDb.get(ctx).platforms() }.also { Mem.m["plats"] = it } }
+                LaunchedEffect(Unit) { plats = (Mem.m["plats"] as? List<Pair<String, Int>>) ?: withContext(Dispatchers.IO) { NatDb.get(ctx).platforms() }.also { Mem.m["plats"] = it } }
                 val loader = remember { coil.ImageLoader.Builder(ctx).components { add(coil.decode.SvgDecoder.Factory()) }.build() }
                 if (plats.isEmpty()) Text("Tus listas no traen categorías de plataformas (Netflix, Disney+, Max…).", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
                 LazyVerticalGrid(GridCells.Adaptive(220.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, end = 40.dp, bottom = 60.dp),
