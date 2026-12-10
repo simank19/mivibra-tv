@@ -1831,3 +1831,66 @@ private fun GameStore(pid: String, q: String) {
         itemsIndexed(shown, key = { _, x -> x.id }) { _, x -> ArtCard(x.name, x.cat.ifBlank { x.sys }, x.art) { sel = x } }
     }
 }
+
+// ---------------- Ajustes de la versión de TV ----------------
+@Composable
+private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("nat", 0) }
+    BackHandler { onBack() }
+    var key by remember { mutableStateOf(NatTmdb.key(ctx)) }
+    var msg by remember { mutableStateOf("") }
+    var ad by remember { mutableStateOf(prefs.getBoolean("adblock", true)) }
+    val lists = remember { try { val a = JSONArray(prefs.getString("lists", "[]")); (0 until a.length()).map { a.getJSONObject(it).optString("name").ifBlank { "Lista" } } } catch (_: Exception) { emptyList() } }
+    @Composable fun Sec(t: String, body: @Composable () -> Unit) {
+        Column(Modifier.padding(bottom = 14.dp).fillMaxWidth().widthIn(max = 900.dp).background(Color(0x14FFFFFF), RoundedCornerShape(18.dp)).padding(18.dp)) {
+            Text(t, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp)); body()
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(end = 30.dp, bottom = 60.dp)) {
+        item { Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+            Pill("‹ Volver", false) { onBack() }
+            Text("Ajustes", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp)) } }
+        item { Sec("Tus listas") {
+            Text(if (lists.isEmpty()) "Aún no hay listas. Agrégalas en «Más ajustes»." else lists.joinToString(" · "), color = Color(0xFFC9CED6), fontSize = 15.sp)
+            Row(Modifier.padding(top = 10.dp)) { Pill("⟳ Actualizar listas ahora", false) { onReload(); msg = "Actualizando listas…" }; Pill("Agregar o quitar listas", false) { openWeb(ctx, "nav|settings", pid) } }
+        } }
+        item { Sec("Sinopsis, carátulas y actores (TMDB)") {
+            Text(if (key.isBlank()) "Sin clave: no se ven sinopsis, fondos ni actores." else "Clave configurada ✓", color = if (key.isBlank()) Color(0xFFFFB13D) else Color(0xFF7BE0A0), fontSize = 15.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                BasicTextField(key, { key = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+                    modifier = Modifier.weight(1f).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+                    decorationBox = { inner -> if (key.isEmpty()) Text("Clave de TMDB (API Key o token de lectura)", color = Color(0xFF8A8F98), fontSize = 16.sp); inner() })
+                Pill("Guardar", false) {
+                    val k = key.trim(); prefs.edit().putString("tmdb", k).apply(); NatLoader.keyVer.intValue++
+                    // También en la app (se comparte con tu cuenta como siempre)
+                    co.mivibra.tv.MainActivity.runJs("(function(){try{var P=MV.S.prefs;P.tmdbKey=" + JSONObject.quote(k) + ";MV.savePrefs&&MV.savePrefs();}catch(e){}})()")
+                    msg = "Clave guardada"
+                }
+            }
+        } }
+        item { Sec("Navegador") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Bloquear anuncios y ventanas emergentes", color = Color(0xFFC9CED6), fontSize = 15.sp, modifier = Modifier.padding(end = 12.dp))
+                Pill(if (ad) "Encendido" else "Apagado", ad) { ad = !ad; prefs.edit().putBoolean("adblock", ad).apply() }
+            }
+        } }
+        item { Sec("Aplicación") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                UpdateButton()
+                Pill("Borrar memoria de pantallas", false) {
+                    try { java.io.File(ctx.filesDir, "snap").deleteRecursively() } catch (_: Exception) {}
+                    Mem.m.clear(); NatLoader.changed(ctx); NatLoader.keyVer.intValue++; msg = "Listo: todo se vuelve a leer"
+                }
+            }
+        } }
+        item { Sec("Más ajustes") {
+            Text("Perfiles, temas, control parental, cuenta, claves de YouTube/Twitch/Kick y demás.", color = Color(0xFFC9CED6), fontSize = 15.sp)
+            Row(Modifier.padding(top = 10.dp)) { Pill("Abrir todos los ajustes", false) { openWeb(ctx, "nav|settings", pid) } }
+        } }
+        if (msg.isNotBlank()) item { Text(msg, color = Color(0xFF7BE0A0), fontSize = 15.sp) }
+    }
+}
+
+
