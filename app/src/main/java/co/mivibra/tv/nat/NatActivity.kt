@@ -154,6 +154,8 @@ private fun NatApp(onClose: () -> Unit) {
             if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } } }
         }
     }
+    // Categorías automáticas: se marcan una vez por título en segundo plano; al terminar aparecen las filas
+    LaunchedEffect(ver) { val n = withContext(Dispatchers.IO) { try { NatDb.get(ctx).ensureGen() } catch (_: Exception) { 0 } }; if (n > 0) NatLoader.keyVer.intValue++ }
     LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) else if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } } } }
     // Perfil elegido: qué se ve (infantil / +18) y de quién son Continuar viendo y Mi lista
     LaunchedEffect(who, adult) { val w = who ?: return@LaunchedEffect; NatDb.get(ctx).pid = w.id; NatDb.get(ctx).kidsOnly = w.kids; NatDb.get(ctx).adultOk = adult && !w.kids; ver++ }

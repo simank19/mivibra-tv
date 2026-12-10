@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * el catálogo entero en memoria y en TV con poca RAM el sistema la cerraba).
  * kind: 0 canal en vivo, 1 película, 2 serie (una fila por serie; los capítulos se piden al abrirla).
  */
-class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db", null, 5) {
+class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db", null, 6) {
     // Lectura y escritura a la vez (antes, mientras cargaba una lista, las pantallas esperaban y se sentía lento)
     init { setWriteAheadLoggingEnabled(true) }
     companion object {
@@ -19,7 +19,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
             Auto("Drama", listOf("drama")), Auto("Suspenso", listOf("suspens", "thriller", "misterio")), Auto("Ciencia ficción", listOf("ficcion", "sci-fi", "scifi")),
             Auto("Romance", listOf("romanc", "romant", "amor")), Auto("Animación", listOf("animac", "animad", "animation")), Auto("Familia", listOf("famil")),
             Auto("Aventura", listOf("aventur", "adventure")), Auto("Fantasía", listOf("fantas")), Auto("Crimen y policiacas", listOf("crimen", "crime", "policia", "mafia")),
-            Auto("Bélicas", listOf("belic", "guerra", "war ")), Auto("Navidad", listOf("navid", "christmas", "xmas")), Auto("Superhéroes", listOf("marvel", "dc comics", "superhero", "superheroe")),
+            Auto("Bélicas", listOf("belic", "guerra", "war ")), Auto("Cristianas", listOf("cristian", "christian", "biblic", "jesus", "religio", "evangel")), Auto("Infantiles", listOf("infantil", "kids", "ninos", "disney", "pixar", "dreamworks")), Auto("Navidad", listOf("navid", "christmas", "xmas")), Auto("Superhéroes", listOf("marvel", "dc comics", "superhero", "superheroe")),
             Auto("Musicales y conciertos", listOf("musical", "concierto", "concert")), Auto("Deportes", listOf("deport", "sport", "futbol", "boxeo")),
             Auto("En 4K", listOf("4k", "uhd", "2160")), Auto("Clásicos", listOf("clasic", "classic")), Auto("Latino", listOf("latino")),
             Auto("Lo de este año", from = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR), to = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)),
@@ -31,7 +31,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE items(id TEXT PRIMARY KEY, kind INTEGER, name TEXT, norm TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, ord INTEGER, extra TEXT, tvg TEXT, kids INTEGER, adult INTEGER, dk TEXT, tags INTEGER, plat TEXT)")
+        db.execSQL("CREATE TABLE items(id TEXT PRIMARY KEY, kind INTEGER, name TEXT, norm TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, ord INTEGER, extra TEXT, tvg TEXT, kids INTEGER, adult INTEGER, dk TEXT, tags INTEGER, plat TEXT, gen INTEGER DEFAULT -1)")
         // dk: mismo título (y año) = una sola tarjeta aunque venga de varias listas o calidades
         db.execSQL("CREATE INDEX ix_kind_dk ON items(kind, dk)")
         db.execSQL("CREATE INDEX ix_tags ON items(kind, tags)")
@@ -56,6 +56,8 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     }
 
     override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {
+        // 5 → 6: solo se agrega la columna de categorías automáticas (no se vuelve a leer nada)
+        if (o == 5 && n == 6) { db.execSQL("ALTER TABLE items ADD COLUMN gen INTEGER DEFAULT -1"); return }
         // Cambió la forma del catálogo: se vuelve a leer de las listas (continuar viendo y Mi lista se rehacen por perfil)
         listOf("items", "eps", "meta", "epg", "progress", "favs", "fts").forEach { db.execSQL("DROP TABLE IF EXISTS $it") }
         onCreate(db)
@@ -195,7 +197,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     /** Busca un título del catálogo por su nombre (para el Top 10 de TMDB) */
     fun findTitle(kind: Int, title: String, year: String): Item? {
         val t = norm(NatTmdb.clean(title).first); if (t.isBlank()) return null
-        return cur("SELECT $COLS FROM items WHERE kind=? AND (dk=? OR dk LIKE ?)$F ORDER BY CASE WHEN dk=? THEN 0 ELSE 1 END, ord LIMIT 1", arrayOf(kind.toString(), "$t|$year", "$t|%", "$t|$year")).firstOrNull()
+        return cur("SELECT $COLS FROM items WHERE kind=? AND dk>=? AND dk<?$F ORDER BY CASE WHEN dk=? THEN 0 ELSE 1 END, ord LIMIT 1", arrayOf(kind.toString(), "$t|", "$t}", "$t|$year")).firstOrNull()
     }
     /** Estrenos: títulos de este año y el anterior */
     fun estrenos(kind: Int, limit: Int): List<Item> {
@@ -209,14 +211,31 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     fun tagGroups(tag: Int): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT grp, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0$F GROUP BY grp ORDER BY n DESC LIMIT 30", null).use { c ->
         val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add((c.getString(0) ?: "") to c.getInt(1)); out }
     /** Categorías automáticas: por palabras en el nombre o la categoría de la lista, o por década del año */
-    data class Auto(val name: String, val pats: List<String> = emptyList(), val from: Int = 0, val to: Int = 0)
+    data class Auto(val name: String, val pats: List<String> = emptyList(), val from: Int = 0, val to: Int = 0) { val bit: Int get() = AUTO.indexOf(this).let { if (it < 0) 0 else 1 shl it } }
     /** kind (1 películas, 2 series) o tag (anime, doramas…): uno de los dos */
     fun byAuto(a: Auto, kind: Int, tag: Int, limit: Int): List<Item> {
         val where = StringBuilder(if (tag > 0) "kind IN (1,2) AND (tags & $tag)<>0" else "kind=$kind")
-        val args = ArrayList<String>()
-        if (a.pats.isNotEmpty()) { where.append(" AND (" + a.pats.joinToString(" OR ") { "lower(grp) LIKE ? OR norm LIKE ?" } + ")"); a.pats.forEach { args.add("%$it%"); args.add("%$it%") } }
-        if (a.from > 0) { where.append(" AND substr(dk, -4) GLOB '[12][0-9][0-9][0-9]' AND CAST(substr(dk, -4) AS INTEGER) BETWEEN ${a.from} AND ${a.to}") }
-        return cur("SELECT $COLS, MIN(ord) o, MAX(ord) n FROM items WHERE $where AND logo<>''$F GROUP BY dk ORDER BY n DESC LIMIT $limit", args.toTypedArray())
+        if (a.bit != 0) where.append(" AND gen>0 AND (gen & ${a.bit})<>0")
+        return cur("SELECT $COLS, MAX(ord) o FROM items WHERE $where AND logo<>''$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf())
+    }
+    /** Marca una sola vez cada título con sus categorías automáticas (antes cada fila revisaba 100.000 nombres y tardaba). Devuelve cuántos marcó */
+    fun ensureGen(): Int {
+        val db = writableDatabase
+        val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val ver = "2|$y"
+        if (meta("genv") != ver) { db.execSQL("UPDATE items SET gen=-1 WHERE kind IN (1,2)"); setMeta("genv", ver) }
+        val yr = "CAST(substr(dk, -4) AS INTEGER)"; val hasY = "substr(dk, -4) GLOB '[12][0-9][0-9][0-9]'"
+        val expr = AUTO.mapIndexed { i, a ->
+            val cond = if (a.pats.isNotEmpty()) a.pats.joinToString(" OR ") { "lower(grp) LIKE '%$it%' OR norm LIKE '%$it%'" } else "$hasY AND $yr BETWEEN ${a.from} AND ${a.to}"
+            "(CASE WHEN $cond THEN ${1 shl i} ELSE 0 END)"
+        }.joinToString(" | ")
+        var total = 0
+        while (true) {
+            val n = db.compileStatement("UPDATE items SET gen=($expr) | 0 WHERE rowid IN (SELECT rowid FROM items WHERE gen=-1 AND kind IN (1,2) LIMIT 4000)").executeUpdateDelete()
+            total += n; if (n == 0) break
+        }
+        db.execSQL("UPDATE items SET gen=0 WHERE gen IS NULL OR gen=-1")
+        return total
     }
     fun byTagGroup(tag: Int, grp: String, limit: Int) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0 AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit", arrayOf(grp))
     fun platforms(): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT plat, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND plat<>''$F GROUP BY plat ORDER BY n DESC", null).use { c ->
