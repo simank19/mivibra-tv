@@ -184,6 +184,7 @@ private fun NatApp(onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().background(BG).background(Brush.radialGradient(listOf(ACCENT.copy(alpha = .16f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(200f, 0f), radius = 1100f))) {
             Row(Modifier.fillMaxSize()) {
                 SideBar(NAV, sel = coll ?: tab.toString(), onPick = { n ->
+                    More.cur.value = null
                     when {
                         n.key.startsWith("web:") -> openWeb(ctx, n.key.removePrefix("web:"), me.id)   // Música, Juegos… de la app
                         n.key == "adult" -> when {
@@ -215,6 +216,8 @@ private fun NatApp(onClose: () -> Unit) {
                     remember(sig) { if (Mem.sig != sig) { Mem.m.clear(); Mem.sig = sig }; 0 }
                     key(ver, kv) {
                         val ck = coll
+                        val more = More.cur.value
+                        if (more != null) MoreGrid(more, go) { More.cur.value = null } else
                         if (ck == "yt") YouTubeScreen(onBack = { coll = null }) else if (ck != null && ck.startsWith("st:")) StreamsScreen(ck.removePrefix("st:"), onBack = { coll = null }) else if (ck == "adult") AdultScreen(onOpen = go, onBack = { coll = null }) else if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
                                 when { k.startsWith("web:") -> openWeb(ctx, k.removePrefix("web:"), me.id); k.startsWith("tab:") -> { coll = null; tab = k.removePrefix("tab:").toInt() }; else -> coll = k } }) }
@@ -302,7 +305,7 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
         if (picks.isNotEmpty()) item(key = "hero") { Hero(picks, onOpen, onPlay) }
         item(key = "moments") { Moments(onExplore) }
         item(key = "chips") { FilterChips(onExplore) }
-        item(key = "sug") { FetchRow("Sugerido para ti", onOpen) { NatDb.get(ctx).suggested(24) } }
+        item(key = "sug") { FetchRow("Sugerido para ti", onOpen) { n -> NatDb.get(ctx).suggested(n) } }
         item(key = "t10m") { Top10Row(false, onOpen) }
         item(key = "t10s") { Top10Row(true, onOpen) }
         item(key = "live") { LiveRow(onExplore, onOpen) }
@@ -389,11 +392,11 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
     val g = memo<List<Pair<String, Int>>?>("groups:$kind", null) { NatDb.get(ctx).groups(kind) } ?: return@Column
     if (g.isEmpty()) { Empty(); return@Column }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
-        item(key = "est") { FetchRow("De estreno", onOpen, ck = "k$kind:est") { NatDb.get(ctx).estrenos(kind, 30) } }
-        item(key = "new") { FetchRow("Recién agregadas", onOpen, ck = "k$kind:new") { NatDb.get(ctx).latest(kind, 30) } }
+        item(key = "est") { FetchRow("De estreno", onOpen, ck = "k$kind:est") { n -> NatDb.get(ctx).estrenos(kind, n) } }
+        item(key = "new") { FetchRow("Recién agregadas", onOpen, ck = "k$kind:new") { n -> NatDb.get(ctx).latest(kind, n) } }
         // Categorías automáticas (géneros y décadas) antes de las de la lista; las vacías no se muestran
-        items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "k$kind:a:${a.name}") { NatDb.get(ctx).byAuto(a, kind, 0, 30) } }
-        items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }, ck = "k$kind:g:$name") { NatDb.get(ctx).byGroup(kind, name, 30, 0, "year") } }
+        items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "k$kind:a:${a.name}") { n -> NatDb.get(ctx).byAuto(a, kind, 0, n) } }
+        items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }, ck = "k$kind:g:$name") { n -> NatDb.get(ctx).byGroup(kind, name, n, 0, "year") } }
     }
     }
 }
@@ -528,7 +531,7 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit, onOpen: (NatDb.Item
         // Actores y actrices, y parecidos (misma categoría)
         Column(Modifier.padding(start = 48.dp, bottom = 30.dp)) {
             info?.let { CastRow(it) }
-            FetchRow("Parecidos", onOpen, ck = "sim:" + m.id) { NatDb.get(ctx).similar(m) }
+            FetchRow("Parecidos", onOpen, ck = "sim:" + m.id) { n -> NatDb.get(ctx).similar(m, n) }
         }
         }
     }
@@ -906,8 +909,8 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
             k.startsWith("plat:") -> {
                 val p = k.removePrefix("plat:")
                 LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
-                    item { FetchRow("Películas", onOpen, ck = "plat:$p:m") { NatDb.get(ctx).byPlat(p, NatDb.MOVIE, 40) } }
-                    item { FetchRow("Series", onOpen, ck = "plat:$p:s") { NatDb.get(ctx).byPlat(p, NatDb.SERIES, 40) } }
+                    item { FetchRow("Películas", onOpen, ck = "plat:$p:m") { n -> NatDb.get(ctx).byPlat(p, NatDb.MOVIE, n) } }
+                    item { FetchRow("Series", onOpen, ck = "plat:$p:s") { n -> NatDb.get(ctx).byPlat(p, NatDb.SERIES, n) } }
                 }
             }
             else -> {
@@ -920,10 +923,10 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
                 if (g != null && g.isEmpty()) Text("Tus listas no traen contenido de esta sección.", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
                 LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
                     item(key = "find") { Row(Modifier.padding(top = 6.dp)) { Pill("🔍 Buscar en " + title.lowercase(), false) { finding = true } } }
-                    item(key = "all") { FetchRow("Todo", onOpen, ck = "tag:$tag:all") { NatDb.get(ctx).byTag(tag, 40) } }
-                    item(key = "new") { FetchRow("Recién agregado", onOpen, ck = "tag:$tag:new") { NatDb.get(ctx).byAuto(NatDb.Auto("new"), 0, tag, 30) } }
-                    items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "tag:$tag:a:${a.name}") { NatDb.get(ctx).byAuto(a, 0, tag, 30) } }
-                    items(g.orEmpty(), key = { it.first }) { (name, _) -> FetchRow(name, onOpen, ck = "tag:$tag:$name") { NatDb.get(ctx).byTagGroup(tag, name, 40) } }
+                    item(key = "all") { FetchRow("Todo", onOpen, ck = "tag:$tag:all") { n -> NatDb.get(ctx).byTag(tag, n) } }
+                    item(key = "new") { FetchRow("Recién agregado", onOpen, ck = "tag:$tag:new") { n -> NatDb.get(ctx).byAuto(NatDb.Auto("new"), 0, tag, n) } }
+                    items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "tag:$tag:a:${a.name}") { n -> NatDb.get(ctx).byAuto(a, 0, tag, n) } }
+                    items(g.orEmpty(), key = { it.first }) { (name, _) -> FetchRow(name, onOpen, ck = "tag:$tag:$name") { n -> NatDb.get(ctx).byTagGroup(tag, name, n) } }
                 }
             }
         }
@@ -932,14 +935,40 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
 
 /** Fila con título que se llena desde la base solo cuando aparece en pantalla */
 @Composable
-private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, onAll: (() -> Unit)? = null, ck: String = title, load: () -> List<NatDb.Item>) {
-    val items = memo("row:$ck", emptyList<NatDb.Item>(), load)
+private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, onAll: (() -> Unit)? = null, ck: String = title, load: (Int) -> List<NatDb.Item>) {
+    val items = memo("row:$ck", emptyList<NatDb.Item>()) { load(ROW) }
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { Poster(it, onOpen) }
-            if (onAll != null && items.size >= 30) item(key = "all") { Pill("Ver todo ›", false) { onAll() } }
+            // Al final de cada fila: ver todo lo de esa categoría en cuadrícula
+            if (items.size >= ROW) item(key = "all") { Pill("Ver más ›", false) { if (onAll != null) onAll() else More.cur.value = MoreReq(title.substringBefore(" · "), load) } }
+        }
+    }
+}
+private const val ROW = 30
+class MoreReq(val title: String, val load: (Int) -> List<NatDb.Item>)
+object More { val cur = mutableStateOf<MoreReq?>(null) }
+
+/** «Ver más»: todo lo de una categoría, se va cargando al bajar */
+@Composable
+private fun MoreGrid(r: MoreReq, onOpen: (NatDb.Item) -> Unit, onBack: () -> Unit) {
+    var limit by remember(r) { mutableIntStateOf(120) }
+    var items by remember(r) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    BackHandler { onBack() }
+    LaunchedEffect(r, limit) { items = withContext(Dispatchers.IO) { r.load(limit) } }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
+            Pill("‹ Volver", false) { onBack() }
+            Text(r.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp))
+        }
+        LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(end = 30.dp, bottom = 60.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(items, key = { _, it -> it.id }) { i, it ->
+                if (i == items.size - 20 && items.size >= limit) LaunchedEffect(limit) { limit += 120 }
+                Poster(it, onOpen)
+            }
         }
     }
 }
@@ -1379,7 +1408,7 @@ private fun AdultScreen(onOpen: (NatDb.Item) -> Unit, onBack: () -> Unit) {
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
                 items(g, key = { it.first.toString() + "|" + it.second }) { (k, name, n) ->
                     val label = (when (k) { NatDb.LIVE -> "En vivo"; NatDb.SERIES -> "Series"; else -> "Películas" }) + " · " + name + " · " + n
-                    FetchRow(label, onOpen, ck = "adult:$k:$name") { NatDb.get(ctx).byAdult(k, name, 40) }
+                    FetchRow(label, onOpen, ck = "adult:$k:$name") { n -> NatDb.get(ctx).byAdult(k, name, n) }
                 }
             }
         }
