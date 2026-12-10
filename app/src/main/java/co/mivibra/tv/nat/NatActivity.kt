@@ -1000,19 +1000,19 @@ private fun Top10Row(tv: Boolean, onOpen: (NatDb.Item) -> Unit) {
         Text(if (tv) "Top 10 series de hoy" else "Top 10 películas de hoy", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             itemsIndexed(list, key = { _, p -> p.first.id }) { i, (it, t) ->
-                Surface(onClick = { onOpen(it) }, modifier = Modifier.size(300.dp, 168.dp),
+                Surface(onClick = { onOpen(it) }, modifier = Modifier.size(220.dp, 124.dp),
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
                     colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1A1C21), focusedContainerColor = Color(0xFF1A1C21)),
                     border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
                     Box(Modifier.fillMaxSize()) {
                         val img = t.backdrop.ifBlank { t.poster }
-                        if (img.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(img).size(600, 338).build(), t.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (img.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(img).size(440, 248).build(), t.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
                         Row(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                            Text((i + 1).toString(), color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 10.dp))
-                            Column(Modifier.padding(bottom = 12.dp)) {
-                                Text(t.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text((i + 1).toString(), color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 8.dp))
+                            Column(Modifier.padding(bottom = 8.dp)) {
+                                Text(t.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(t.year, color = Color(0xCCFFFFFF), fontSize = 12.sp)
                             }
                         }
