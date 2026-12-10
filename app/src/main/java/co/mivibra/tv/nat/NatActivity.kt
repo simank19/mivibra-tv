@@ -707,6 +707,18 @@ private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
     var sel by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
     var limit by remember(sel) { mutableIntStateOf(60) }
+    // Buscar canal: escribe y la guía muestra solo los canales que coinciden
+    var finding by remember { mutableStateOf(false) }
+    var q by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<NatDb.Item>?>(null) }
+    val qf = remember { FocusRequester() }
+    LaunchedEffect(q, finding) {
+        if (!finding || q.trim().length < 2) { found = null; return@LaunchedEffect }
+        kotlinx.coroutines.delay(250)
+        found = withContext(Dispatchers.IO) { NatDb.get(ctx).search(q, 300, NatDb.LIVE) }
+    }
+    LaunchedEffect(finding) { if (finding) { kotlinx.coroutines.delay(60); try { qf.requestFocus() } catch (_: Exception) {} } }
+    if (finding) BackHandler { finding = false; q = "" }
     LaunchedEffect(Unit) { groups = (Mem.m["groups:${NatDb.LIVE}"] as? List<Pair<String, Int>>) ?: withContext(Dispatchers.IO) { NatDb.get(ctx).groups(NatDb.LIVE) }.also { Mem.m["groups:${NatDb.LIVE}"] = it }; if (sel.isEmpty()) sel = groups.firstOrNull()?.first.orEmpty() }
     LaunchedEffect(sel, limit) { if (sel.isNotEmpty()) items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(NatDb.LIVE, sel, limit) } }
     if (groups.isEmpty()) { Empty(); return }
@@ -716,8 +728,16 @@ private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // Categorías arriba (más espacio para la guía)
         LazyRow(contentPadding = PaddingValues(end = 30.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(groups, key = { it.first }) { (g, n) -> Pill("$g · $n", g == sel) { sel = g } }
+            item(key = "~buscar") { Pill(if (finding) "✕ Cerrar búsqueda" else "🔍 Buscar canal", finding) { finding = !finding; if (!finding) q = "" } }
+            items(groups, key = { it.first }) { (g, n) -> Pill("$g · $n", g == sel && !finding) { finding = false; q = ""; sel = g } }
         }
+        if (finding) BasicTextField(q, { q = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 20.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.padding(end = 30.dp, bottom = 8.dp).fillMaxWidth().focusRequester(qf).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(14.dp),
+            decorationBox = { inner -> if (q.isEmpty()) Text("Nombre del canal (ej. Caracol, ESPN, noticias)…", color = Color(0xFF8A8F98), fontSize = 20.sp); inner() })
+        val shown = if (finding) found.orEmpty() else items
+        if (finding && found != null && shown.isEmpty()) Text("No hay canales con ese nombre.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(8.dp))
         // Horas
         Row(Modifier.padding(end = 30.dp, bottom = 6.dp)) {
             Spacer(Modifier.width(250.dp))
@@ -727,8 +747,8 @@ private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(end = 30.dp, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(items, key = { _, it -> it.id }) { i, it ->
-                if (i == items.size - 15 && items.size >= limit) LaunchedEffect(limit) { limit += 60 }
+            itemsIndexed(shown, key = { _, it -> it.id }) { i, it ->
+                if (!finding && i == items.size - 15 && items.size >= limit) LaunchedEffect(limit) { limit += 60 }
                 EpgRow(it, i + 1, from, onOpen)
             }
         }
