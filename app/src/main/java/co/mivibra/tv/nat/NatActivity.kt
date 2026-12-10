@@ -1743,7 +1743,9 @@ private fun GamesScreen(pid: String, onBack: () -> Unit) {
     // Se abre aquí mismo: descarga el emulador si falta (solo la primera vez), descomprime si hace falta y arranca el juego
     val launch: (NatMedia.Game) -> Unit = launch@{ g ->
         val n = g.nat
-        if (n == null) { openWeb(ctx, "natRom|" + g.path, pid); return@launch }   // casos especiales (arcade, Neo Geo, RetroArch, PPSSPP, Drive)
+        // Casos especiales (arcade, Neo Geo, RetroArch, PPSSPP, Drive): los prepara la app por detrás; solo aparece si hay que elegir algo
+        if (n == null) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natRomBg&&MV.ACT.natRomBg(" + JSONObject.quote(g.path) + ")"); NatMedia.played(ctx, g.path)
+            android.widget.Toast.makeText(ctx, "Abriendo ${g.name}…", android.widget.Toast.LENGTH_SHORT).show(); return@launch }
         if (prep.isNotEmpty()) return@launch
         prep = "Preparando ${g.name}…"
         scope.launch {
@@ -1780,9 +1782,10 @@ private fun GamesScreen(pid: String, onBack: () -> Unit) {
         }
         if (tab == "store") { GameStore(pid, q); return@Column }
         if (tab == "mov") { MoveGames(pid); return@Column }
+        if (tab == "emu") { EmuSettings(pid) { tab = "mine" }; return@Column }
         Row(Modifier.padding(bottom = 8.dp)) {
             Pill(if (scanning) "Buscando juegos…" else "⟳ Buscar juegos (memoria, USB, discos)", scanning) { if (!scanning) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natScan&&MV.ACT.natScan()"); scanning = true } }
-            Pill("Emuladores, BIOS y mandos", false) { openWeb(ctx, "nav|games", pid) }
+            Pill("Emuladores, BIOS y mandos", false) { tab = "emu" }
         }
         if (prep.isNotEmpty()) Text(prep, color = ACCENT, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         if (all.isEmpty()) { Text("Aún no hay juegos. Conecta una USB o disco con tus ROMs (o cópialas a la memoria) y toca «Buscar juegos». También puedes obtener juegos gratis en MiVibra Games Store.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp)); return@Column }
@@ -1856,7 +1859,8 @@ private fun GameStore(pid: String, q: String) {
                     val pct = NatStoreState.busy.value[g.id]
                     when {
                         pct != null -> WhiteBtn("Descargando… $pct%") {}
-                        inst -> WhiteBtn("▶ Jugar") { openWeb(ctx, "natTdPlay|" + g.id, pid) }
+                        inst -> { WhiteBtn("▶ Jugar") { openWeb(ctx, "natTdPlay|" + g.id, pid) }
+                            Spacer(Modifier.width(10.dp)); Pill("Desinstalar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdDel&&MV.ACT.natTdDel(" + JSONObject.quote(g.id) + ")") } }
                         else -> WhiteBtn("⬇ Obtener gratis") { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdGet&&MV.ACT.natTdGet(" + JSONObject.quote(g.id) + ")"); NatStoreState.start(g.id) }
                     }
                     Spacer(Modifier.width(10.dp)); Pill("Volver", false) { sel = null }
@@ -2018,5 +2022,57 @@ object NatStoreState {
             b?.keys()?.forEach { k -> m[k] = b.optInt(k) }
             busy.value = m
         } catch (_: Exception) {}
+    }
+}
+
+
+// ---------------- Emuladores, BIOS y mandos ----------------
+@Composable
+private fun EmuSettings(pid: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    BackHandler { onBack() }
+    val prefs = remember { ctx.getSharedPreferences("nat", 0) }
+    var tick by remember { mutableIntStateOf(0) }
+    val sys = remember(tick) { try { val a = JSONArray(prefs.getString("gameSys", "[]")); (0 until a.length()).map { a.getJSONObject(it) }.map { Triple(it.optString("id"), it.optString("name"), it.optString("eng")) } } catch (_: Exception) { emptyList() } }
+    val engOver = remember { mutableStateMapOf<String, String>() }
+    var psp by remember { mutableStateOf(prefs.getString("pspEngine", "").orEmpty()) }
+    val pads = remember(tick) { android.view.InputDevice.getDeviceIds().mapNotNull { android.view.InputDevice.getDevice(it) }
+        .filter { d -> (d.sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD || (d.sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK }
+        .map { it.name }.distinct() }
+    @Composable fun Sec(t: String, body: @Composable () -> Unit) {
+        Column(Modifier.padding(bottom = 14.dp).fillMaxWidth().widthIn(max = 1000.dp).background(Color(0x14FFFFFF), RoundedCornerShape(18.dp)).padding(18.dp)) {
+            Text(t, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp)); body()
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
+        item { Row(Modifier.padding(bottom = 10.dp)) { Pill("‹ Volver a mis juegos", false) { onBack() } } }
+        item { Sec("Mandos") {
+            Text(if (pads.isEmpty()) "No hay mandos físicos conectados. Conecta uno por Bluetooth o USB, o usa tu celular como mando." else "Conectados: " + pads.joinToString(", "), color = Color(0xFFC9CED6), fontSize = 15.sp)
+            Row(Modifier.padding(top = 10.dp)) { Pill("⟳ Revisar de nuevo", false) { tick++ }; Pill("Usar el celular como mando", false) { openWeb(ctx, "remoteQR", pid) } }
+        } }
+        item { Sec("BIOS") {
+            Text("Algunas consolas (PlayStation, Neo Geo, Sega CD…) necesitan sus archivos BIOS. Cópialos a la memoria o a una USB y toca importar.", color = Color(0xFFC9CED6), fontSize = 15.sp)
+            Row(Modifier.padding(top = 10.dp)) { Pill("Importar BIOS (memoria y USB)", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natBios&&MV.ACT.natBios()") } }
+        } }
+        item { Sec("Emulador de cada consola") {
+            Text("«MiVibra» usa el emulador incluido (con su menú y marco). «RetroArch» abre la app RetroArch si la tienes instalada.", color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+            sys.forEach { (id, name, eng0) ->
+                val eng = engOver[id] ?: eng0
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                    Text(name, color = Color.White, fontSize = 15.sp, modifier = Modifier.width(220.dp))
+                    Pill("MiVibra", eng != "retroarch") { engOver[id] = "interno"; co.mivibra.tv.MainActivity.runJs("MV.ACT.natEngine(" + JSONObject.quote("$id:interno") + ")") }
+                    Pill("RetroArch", eng == "retroarch") { engOver[id] = "retroarch"; co.mivibra.tv.MainActivity.runJs("MV.ACT.natEngine(" + JSONObject.quote("$id:retroarch") + ")") }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Text("PSP", color = Color.White, fontSize = 15.sp, modifier = Modifier.width(220.dp))
+                Pill("MiVibra", psp != "ppsspp") { psp = ""; co.mivibra.tv.MainActivity.runJs("MV.ACT.natPsp('')") }
+                Pill("App PPSSPP", psp == "ppsspp") { psp = "ppsspp"; co.mivibra.tv.MainActivity.runJs("MV.ACT.natPsp('ppsspp')") }
+            }
+        } }
+        item { Sec("Más") {
+            Text("Carpetas donde buscar juegos, recibir juegos desde el celular y descargar desde un enlace.", color = Color(0xFFC9CED6), fontSize = 15.sp)
+            Row(Modifier.padding(top = 10.dp)) { Pill("Abrir opciones avanzadas", false) { openWeb(ctx, "nav|games", pid) } }
+        } }
     }
 }

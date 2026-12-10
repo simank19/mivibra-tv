@@ -702,6 +702,7 @@
     // Desde la versión de TV: descargar sin abrir esta versión, y jugar volviendo allá al cerrar
     natTdGet: function (id) { load().then(function () { var g = byId(id); if (!g) return; Promise.resolve(install(g)).then(function () { natPush(); setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); }, 4000); }); }); },
     natTdState: function () { load().then(natPush); },
+    natTdDel: function (id) { load().then(function () { var g = byId(id); if (g) Promise.resolve(uninstall(g)).then(function () { natPush(); setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); }, 3000); }); }); },
     natTdPlay: function (id) { load().then(function () { var g = byId(id); if (g) { MV._mvNat = true; play(g); } }); },
     // Desde la tienda de la versión de TV: abre la tienda con ese juego (carga la lista si hace falta)
     natTd: function (id) { load().then(function () { MV.go('tienda'); setTimeout(function () { var g = byId(id); if (g) detail(g); }, 300); }); },

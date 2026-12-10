@@ -2260,6 +2260,8 @@
           // Lo que la versión de TV necesita para abrirlo sola (los casos especiales siguen pasando por aquí)
           nat: natGameSimple(r, s) ? { core: s.core, src: s.src || '', sys: s.id, exts: s.exts, shader: P.shader || 'default' } : undefined }; }),
       recentGames: (MV.load('recentGames', []) || []).slice(0, 20).map(function (r) { return r.path; }),
+      gameSys: (function () { try { return D.SYSTEMS.filter(function (s) { return s.core && !s.extern && !s.ra && !s.port; }).map(function (s) { return { id: s.id, name: s.name, eng: gameEngine(s) }; }); } catch (e) { return []; } })(),
+      pspEngine: P.pspEngine || '',
       pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
       accent: (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim(), base: (getComputedStyle(document.documentElement).getPropertyValue('--base') || '').trim(),
       profiles: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: p.pin || '', avatar: MV.avatarOf ? MV.avatarOf(p.avatar) : (p.avatar || '') }; }) };
@@ -4281,6 +4283,15 @@
     },
     nav: function (a) { stack = []; MV.go(a, null, { replace: true }); },
     // Desde Juegos de la versión de TV: abre ese juego directo en su emulador
+    // Juego con preparación especial abierto desde la versión de TV sin mostrar esta versión (solo aparece si hace falta elegir algo)
+    natRomBg: function (path) {
+      var r = (MV.load('roms', []) || []).filter(function (x) { return x.path === path; })[0]; if (!r) return;
+      MV._natBack = Date.now(); playRom(r);
+      var n = 0; (function chk() { if (++n > 10) return; setTimeout(function () { if (MV.modalOpen && MV.modalOpen() && A && A.natShowWeb) A.natShowWeb(); else chk(); }, 600); })();
+    },
+    natBios: function () { ACT.importBios(); },
+    natEngine: function (a) { var i = a.indexOf(':'); MV.setGameEngine(a.slice(0, i), a.slice(i + 1)); if (MV.natSyncNow) MV.natSyncNow(); },
+    natPsp: function (e) { MV.setPspEngine(e); if (MV.natSyncNow) MV.natSyncNow(); },
     natRom: function (path) { var r = (MV.load('roms', []) || []).filter(function (x) { return x.path === path; })[0]; if (r) { MV._natBack = Date.now(); playRom(r); } else MV.go('games'); },
     // Desde la versión de TV: busca juegos en memoria, USB y discos y le pasa la lista nueva
     natScan: function () { if (ACT.scanRoms) ACT.scanRoms(); var n = 0; (function c() { if (++n > 24) return; setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); c(); }, 5000); })(); },

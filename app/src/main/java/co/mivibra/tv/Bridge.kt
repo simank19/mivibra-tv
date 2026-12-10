@@ -211,6 +211,10 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun tgSearch(id: String, query: String, offset: String, kind: String) = tgc(id, "search", query, offset, kind)
     /** Listas, perfiles y PIN al día para la versión nativa (sin abrirla) */
     /** La tienda de la app cuenta qué juegos están instalados y cuánto va cada descarga (para la tienda de la versión de TV) */
+    /** Avisos de la app mientras la versión de TV está al frente */
+    @JavascriptInterface fun natToast(msg: String) { a.runOnUiThread { android.widget.Toast.makeText(a, msg, android.widget.Toast.LENGTH_LONG).show() } }
+    /** Hace falta elegir algo en la app (p. ej. la consola de un juego): se muestra un momento; al volver al Inicio regresa a la versión de TV */
+    @JavascriptInterface fun natShowWeb() { a.runOnUiThread { co.mivibra.tv.nat.NatActivity.webLite = true; a.startActivity(android.content.Intent(a, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) } }
     @JavascriptInterface fun natStore(json: String) { co.mivibra.tv.nat.NatStoreState.update(json) }
     @JavascriptInterface fun natSync(json: String) { co.mivibra.tv.nat.NatLoader.saveLists(a, json) }
     /** ¿Está abierta la versión nativa? (mientras tanto la app web no carga el catálogo) */

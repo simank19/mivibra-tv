@@ -50,6 +50,8 @@ object NatLoader {
             // YouTube, Twitch y Kick: claves de la app y canales guardados (los de la app se suman a los de la TV)
             o.optJSONArray("games")?.let { e.putString("games", it.toString()) }
             o.optJSONArray("recentGames")?.let { e.putString("recentGames", it.toString()) }
+            o.optJSONArray("gameSys")?.let { e.putString("gameSys", it.toString()) }
+            e.putString("pspEngine", o.optString("pspEngine"))
             o.optJSONArray("favs")?.let { e.putString("webFavs", it.toString()); e.putString("webFavsPid", o.optString("pid")) }
             e.putString("ytKey", o.optString("ytKey")); e.putString("streamKeys", (o.optJSONObject("streamKeys") ?: JSONObject()).toString())
             o.optJSONObject("streamFavs")?.let { wf -> val cur = try { JSONObject(ctx.getSharedPreferences("nat", 0).getString("streamFavs", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }

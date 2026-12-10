@@ -329,6 +329,8 @@
   document.addEventListener('focusout', function () { setTimeout(function () { var a = document.activeElement; if (!a || (a.tagName !== 'INPUT' && a.tagName !== 'TEXTAREA')) document.documentElement.classList.remove('typing'); }, 80); });
   // ---------- Avisos ----------
   MV.toast = function (msg, ms) {
+    // Con la versión de TV al frente, el aviso sale allá (esta pantalla está escondida)
+    try { var W = window.Android; if (W && W.natToast && W.nativeMode && W.nativeMode() && !W.webLite()) W.natToast(String(msg)); } catch (e) {}
     var box = document.getElementById('toast'), el = document.createElement('div');
     el.textContent = msg; box.appendChild(el);
     setTimeout(function () { el.style.transition = 'opacity .4s'; el.style.opacity = '0'; setTimeout(function () { el.remove(); }, 450); }, ms || 2600);
