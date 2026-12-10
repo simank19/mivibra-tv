@@ -29,6 +29,15 @@ object NatTmdb {
     }
 
     /** Actores y actrices (los 12 principales). Se guarda: se pide una sola vez */
+    /** Código de IMDb (tt…) del título: con él los addons dan enlaces */
+    fun imdb(ctx: Context, info: Info): String {
+        val k = key(ctx); if (k.isBlank() || info.id == 0) return ""
+        val db = NatDb.get(ctx); val ck = "imdb:" + (if (info.tv) "tv" else "mv") + info.id
+        db.meta(ck)?.let { return it }
+        val id = try { get(k, (if (info.tv) "/tv/" else "/movie/") + info.id + "/external_ids", "").optString("imdb_id").takeIf { it.startsWith("tt") }.orEmpty() } catch (_: Exception) { return "" }
+        db.setMeta(ck, id); return id
+    }
+
     /** Tráiler oficial en YouTube (id del video), o vacío */
     fun trailer(ctx: Context, info: Info): String {
         val k = key(ctx); if (k.isBlank() || info.id == 0) return ""

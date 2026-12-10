@@ -62,6 +62,8 @@ class NatActivity : ComponentActivity() {
         val o = try { JSONObject(r.data?.getStringExtra("result") ?: return@registerForActivityResult) } catch (_: Exception) { return@registerForActivityResult }
         if (p.live || p.item == null) return@registerForActivityResult
         val q = p.queue.getOrNull(o.optInt("index", 0)) ?: return@registerForActivityResult
+        // No abrió desde tu lista: como en el celular, se busca en tus otras listas y en tus addons
+        if (o.optBoolean("failed")) { NatFallback.run(this, p.item, q); return@registerForActivityResult }
         val pos = o.optLong("position"); val dur = o.optLong("duration")
         Thread { NatDb.get(this).saveProgress(p.item, q.first, q.third, pos, dur); runOnUiThread { NatPlay.tick.intValue++ } }.start()
     }
@@ -705,6 +707,8 @@ private fun playNow(ctx: android.content.Context, q: List<Triple<String, String,
     val arr = JSONArray()
     q.forEachIndexed { qi, (url, title, sub) ->
         val o = JSONObject().put("title", title).put("subtitle", sub).put("id", "nat:" + url.hashCode())
+        // Si no abre, el reproductor vuelve y se busca en otras fuentes (no para lo que ya viene de esa búsqueda)
+        if (!live && item != null && !NatFallback.busy) o.put("fallback", true)
         // Mismo canal en otras listas (sin la parte |User-Agent): si este enlace no abre, el reproductor prueba esos
         alts.getOrNull(qi)?.map { a -> a.substringBefore('|') }?.filter { a -> a.startsWith("http") && a != url.substringBefore('|') }?.distinct()?.takeIf { a -> a.isNotEmpty() }?.let { a -> o.put("alts", JSONArray(a)) }
         // Portal MAC: el reproductor pide el enlace al momento (vence en minutos)
@@ -1894,3 +1898,31 @@ private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit
 }
 
 
+
+
+/** «No abrió»: el mismo título en tus otras listas y los enlaces directos de tus addons (por su código de IMDb) */
+object NatFallback {
+    @Volatile var busy = false
+    fun run(act: android.app.Activity, item: NatDb.Item, q: Triple<String, String, String>) {
+        android.widget.Toast.makeText(act, "No abrió desde tu lista. Buscando en otras fuentes…", android.widget.Toast.LENGTH_LONG).show()
+        Thread {
+            val out = LinkedHashSet<String>()
+            try {
+                val db = NatDb.get(act)
+                if (item.kind == NatDb.MOVIE) db.sources(item).map { it.url }.filter { it.startsWith("http") && it != q.first }.forEach { out.add(it) }
+                val info = NatTmdb.info(act, item)
+                val tt = if (info != null) NatTmdb.imdb(act, info) else ""
+                if (tt.isNotBlank()) {
+                    val ref = if (item.kind == NatDb.SERIES) Regex("T(\\d+) · E(\\d+)").find(q.third)?.let { "series:$tt:" + it.groupValues[1] + ":" + it.groupValues[2] } else "movie:$tt"
+                    if (ref != null) NatStremio.streams(act, "stremio:$ref").forEach { out.add(it) }
+                }
+            } catch (_: Exception) {}
+            act.runOnUiThread {
+                if (out.isEmpty()) { android.widget.Toast.makeText(act, "No se encontró en otras fuentes. Prueba con otro título o agrega addons que den enlaces.", android.widget.Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                busy = true
+                try { playNowPublic(act, Triple(out.first(), q.second, q.third), item, out.drop(1)) } finally { busy = false }
+            }
+        }.start()
+    }
+}
+private fun playNowPublic(ctx: android.content.Context, t: Triple<String, String, String>, item: NatDb.Item, alts: List<String>) = playNow(ctx, listOf(t), 0, false, item, 0, listOf(alts))
