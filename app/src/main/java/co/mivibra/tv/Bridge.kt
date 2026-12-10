@@ -214,6 +214,8 @@ class Bridge(private val a: MainActivity) {
     /** ¿Está abierta la versión nativa? (mientras tanto la app web no carga el catálogo) */
     @JavascriptInterface fun nativeMode(): Boolean = co.mivibra.tv.nat.NatActivity.open || co.mivibra.tv.nat.NatActivity.webLite
     /** Abierta desde la nativa solo para una sección: al volver al Inicio se regresa a la nativa */
+    /** Solo la app de TV trae la versión nativa; la de celular es la app normal */
+    @JavascriptInterface fun hasNative(): Boolean = BuildConfig.FLAVOR == "tv"
     @JavascriptInterface fun webLite(): Boolean = co.mivibra.tv.nat.NatActivity.webLite
     @JavascriptInterface fun backToNative() { a.runOnUiThread { a.startActivity(android.content.Intent(a, co.mivibra.tv.nat.NatActivity::class.java)) } }
     /** La app pasa a la versión nativa los títulos de listas que solo ella sabe leer (MAC, Stremio, plugins) */

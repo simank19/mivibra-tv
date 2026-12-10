@@ -804,9 +804,9 @@ class PlayerActivity : ComponentActivity() {
         val heap = Runtime.getRuntime().maxMemory()
         // Más búfer (hasta 2 min y no menos de 30 s guardados) para que no se corte con internet inestable;
         // al cortarse espera 4 s de reserva antes de seguir, así no vuelve a pararse enseguida
-        val cap = (heap / 4).coerceIn(32L * 1048576, 160L * 1048576).toInt()
+        val cap = (heap / 3).coerceIn(40L * 1048576, 220L * 1048576).toInt()
         val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 120_000, 1_500, 4_000)
+            .setBufferDurationsMs(40_000, 180_000, 2_000, 6_000)
             .setTargetBufferBytes(cap)
             .setPrioritizeTimeOverSizeThresholds(true)
             .setBackBuffer(0, false)
@@ -978,6 +978,8 @@ class PlayerActivity : ComponentActivity() {
         val at = attempts.getOrNull(attemptIndex) ?: return
         http.setUserAgent(at.ua ?: Net.UA)
         val b = MediaItem.Builder().setUri(Uri.parse(at.url)).setMediaId(item.optString("id", at.url))
+            // En vivo: se juega 15 s detrás del borde en vivo (margen de búfer para que no se corte con internet inestable)
+            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(15_000).setMinOffsetMs(8_000).setMaxPlaybackSpeed(1.02f).build())
             .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                 .setTitle(item.optString("title"))
                 .setSubtitle(item.optString("subtitle"))

@@ -2281,7 +2281,7 @@
   // Se mantiene al día sola (listas, perfiles, PIN) para que la versión nativa abra directo
   var natLast = '';
   function natSync() {
-    if (!A || !A.natSync || !S.lists) return;
+    if (!A || !A.natSync || !S.lists || (A.hasNative && !A.hasNative())) return;   // la app de celular no trae la versión nativa
     var j = JSON.stringify(natPayload()); if (j === natLast) return; natLast = j; A.natSync(j);
   }
   if (MV.on) { MV.on('acct', function () { setTimeout(natSync, 1500); }); MV.on('profile', natSync); MV.on('catalog', MV.debounce(function () { natSync(); var day = MV.load('natImpAt', 0); if (Date.now() - day > 12 * 3600e3 && S.items && S.items.length) { MV.save('natImpAt', Date.now()); natImport(natPayload().lists); } }, 8000)); }
@@ -4254,7 +4254,7 @@
     profMenu: function () {
       var p = MV.profile() || {}, u = MV.acct && MV.acct.user ? MV.acct.user() : null;
       MV.modal('<div style="display:flex;gap:14px;align-items:center;margin-bottom:14px"><img class="avatar" src="' + esc(MV.avatarOf(p.avatar)) + '" alt="" style="width:54px;height:54px;border-radius:50%"><div><h2 style="margin:0">' + esc(p.name || 'Perfil') + '</h2>' + (u && u.email ? '<span class="muted" style="font-size:13px">' + esc(u.email) + '</span>' : '') + '</div></div>' +
-        (MV.isKids() ? '' : '<div class="pgrid">' + [['favs', IC.star, 'Favoritos'], ['saved', IC.bookmark, 'Mi lista'], ['history', IC.history, 'Historial']].concat(A && A.dlList ? [['downloads', IC.download, 'Descargas']] : []).concat([['achievements', IC.trophy, 'Logros']]).concat(A && A.remoteFind && !(MV.device && MV.device.tv) ? [['phoneRemote', IC.phone, 'Control de la TV']] : []).concat(MV.adultOk() ? [['adult', IC.adult, 'Adultos']] : []).concat((MV.load('freezes', []) || []).length ? [['freezeLog', IC.diag, 'Trabas']] : []).concat(A && A.openNative ? [['nativeBeta', IC.bolt || IC.star, 'Versión nativa (beta)']] : []).map(function (x, i) {
+        (MV.isKids() ? '' : '<div class="pgrid">' + [['favs', IC.star, 'Favoritos'], ['saved', IC.bookmark, 'Mi lista'], ['history', IC.history, 'Historial']].concat(A && A.dlList ? [['downloads', IC.download, 'Descargas']] : []).concat([['achievements', IC.trophy, 'Logros']]).concat(A && A.remoteFind && !(MV.device && MV.device.tv) ? [['phoneRemote', IC.phone, 'Control de la TV']] : []).concat(MV.adultOk() ? [['adult', IC.adult, 'Adultos']] : []).concat((MV.load('freezes', []) || []).length ? [['freezeLog', IC.diag, 'Trabas']] : []).concat(A && A.openNative && (!A.hasNative || A.hasNative()) ? [['nativeBeta', IC.bolt || IC.star, 'Versión nativa (beta)']] : []).map(function (x, i) {
           return '<button class="ptile f" data-act="profGo" data-arg="' + x[0] + '"' + (i ? '' : ' data-autofocus') + '>' + x[1] + '<span>' + x[2] + '</span></button>';
         }).join('') + '</div>') +
         '<div class="menulist">' +

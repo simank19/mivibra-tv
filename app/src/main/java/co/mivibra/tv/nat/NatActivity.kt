@@ -74,7 +74,8 @@ class NatActivity : ComponentActivity() {
         fun autoStart(c: android.content.Context): Boolean {
             val p = c.getSharedPreferences("nat", 0)
             val has = (p.getString("lists", "[]") ?: "[]").length > 4
-            return has && p.getBoolean("auto", isTv(c))
+            // App de TV: siempre abre la nativa (si ya tiene listas). App de celular: nunca
+            return has && co.mivibra.tv.BuildConfig.FLAVOR == "tv"
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,9 +162,8 @@ private fun NatApp(onClose: () -> Unit) {
                         Spacer(Modifier.weight(1f))
                         if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) RoundIc(Ic.lock, adult) { if (adult) adult = false else askAdult = true }
                         RoundIc(Ic.refresh) { reload(true) }
-                        var auto by remember { mutableStateOf(ctx.getSharedPreferences("nat", 0).getBoolean("auto", NatActivity.isTv(ctx))) }
+                        UpdateButton()
                         Spacer(Modifier.width(8.dp))
-                        Pill(if (auto) "Abrir así: sí" else "Abrir así: no", auto) { auto = !auto; ctx.getSharedPreferences("nat", 0).edit().putBoolean("auto", auto).apply() }
                         ProfileChip(me.name, me.avatar, if (profiles.size > 1) ({ who = null; adult = false }) else null)
                     }
                     if (loading.isNotBlank()) Text(loading, color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
