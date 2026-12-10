@@ -2287,6 +2287,7 @@
   }
   if (MV.on) { MV.on('acct', function () { setTimeout(natSync, 1500); }); MV.on('profile', natSync); MV.on('catalog', MV.debounce(function () { natSync(); var day = MV.load('natImpAt', 0); if (Date.now() - day > 12 * 3600e3 && S.items && S.items.length) { MV.save('natImpAt', Date.now()); natImport(natPayload().lists); } }, 8000)); }
   setTimeout(natSync, 6000);
+  MV.natSyncNow = function () { natLast = ''; natSync(); };   // la versión nativa lo pide al abrir
   MV.tvKbd = function (t, f) { return tvKbd(t, f); };
   function tvKbd(target, first) {
     var rows = ['1234567890', 'qwertyuiop', 'asdfghjklñ', 'zxcvbnm'];

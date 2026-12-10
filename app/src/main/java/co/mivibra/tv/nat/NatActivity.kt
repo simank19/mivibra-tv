@@ -84,6 +84,7 @@ class NatActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         open = true
         NatTheme.load(this)
+        co.mivibra.tv.MainActivity.syncNative()
         NatPlay.launch = { playerResult.launch(it) }
         setContent { NatApp(onClose = { finish() }) }
     }
@@ -108,7 +109,7 @@ private val NAV = listOf(
     NavIt("tag:${Cls.KIDS}", "Infantil", Ic.kids), NavIt("tag:${Cls.DOCU}", "Docs", Ic.docu), NavIt("plat", "Plataformas", Ic.star),
     NavIt("4", "Buscar", Ic.search), NavIt("5", "Mi lista", Ic.heart),
     NavIt("web:nav|music", "Música", Ic.music), NavIt("web:nav|mangas", "Mangas", Ic.manga), NavIt("web:nav|podcast", "Podcast", Ic.podcast),
-    NavIt("web:nav|radio", "Radio", Ic.radio), NavIt("web:nav|games", "Juegos", Ic.games))
+    NavIt("web:nav|radio", "Radio", Ic.radio), NavIt("web:nav|games", "Juegos", Ic.games), NavIt("web:nav|settings", "Ajustes", Ic.gear))
 
 /** Abre una sección de la app (Música, Juegos…) con el mismo perfil; al volver al Inicio regresa aquí */
 private fun openWeb(ctx: android.content.Context, k: String, pid: String) {
@@ -194,7 +195,9 @@ private fun NatApp(onClose: () -> Unit) {
                     if (loading.isNotBlank()) Text(loading, color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
                     // Un solo aviso corto (antes cada lista caída ocupaba una línea y tapaba todo)
                     if (errors.isNotEmpty() && loading.isBlank()) Text((if (errors.size == 1) errors[0] else "${errors.size} listas no respondieron") + " · se usa lo último guardado", color = Color(0xFFFFB13D), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    key(ver) {
+                    val kv = NatLoader.keyVer.intValue
+                    remember(ver, kv) { Mem.m.clear(); 0 }
+                    key(ver, kv) {
                         val ck = coll
                         if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
@@ -255,9 +258,8 @@ private fun Pill(text: String, selected: Boolean, modifier: Modifier = Modifier,
 @Composable
 private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Unit, onExplore: (String) -> Unit) {
     val ctx = LocalContext.current
-    var rows by remember { mutableStateOf<List<Triple<Int, String, String>>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        rows = withContext(Dispatchers.IO) {
+    val rows = memo("home:rows", emptyList<Triple<Int, String, String>>()) {
+        run {
             // Orden del Inicio: lo tuyo, estrenos, recién agregado, secciones (anime, doramas…), categorías y canales
             val db = NatDb.get(ctx); val out = ArrayList<Triple<Int, String, String>>()
             if (db.favs().isNotEmpty()) out.add(Triple(-2, "", "Mi lista"))
@@ -277,8 +279,7 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
             out
         }
     }
-    var picks by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
-    LaunchedEffect(Unit) { picks = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); (db.latest(NatDb.MOVIE, 4) + db.latest(NatDb.SERIES, 3)).shuffled().take(6) } }
+    val picks = memo("home:hero", emptyList<NatDb.Item>()) { NatHero.picks(ctx) }
     if (rows.isEmpty()) { Empty(); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
         if (picks.isNotEmpty()) item(key = "hero") { Hero(picks, onOpen, onPlay) }
@@ -360,17 +361,15 @@ private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
 private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
     // Como la app: una fila de carátulas por categoría (estrenos y recién agregadas primero); «Ver todo» abre la cuadrícula
     val ctx = LocalContext.current
-    var groups by remember(kind) { mutableStateOf<List<Pair<String, Int>>?>(null) }
     var all by remember(kind) { mutableStateOf<String?>(null) }
-    LaunchedEffect(kind) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).groups(kind) } }
-    val g = groups ?: return
+    val g = memo<List<Pair<String, Int>>?>("groups:$kind", null) { NatDb.get(ctx).groups(kind) } ?: return
     if (g.isEmpty()) { Empty(); return }
     val a = all
     if (a != null) { BackHandler { all = null }; GroupGrid(kind, a, onOpen, onBack = { all = null }); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
-        item(key = "est") { FetchRow("De estreno", onOpen) { NatDb.get(ctx).estrenos(kind, 30) } }
-        item(key = "new") { FetchRow("Recién agregadas", onOpen) { NatDb.get(ctx).latest(kind, 30) } }
-        items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }) { NatDb.get(ctx).byGroup(kind, name, 30, 0, "year") } }
+        item(key = "est") { FetchRow("De estreno", onOpen, ck = "k$kind:est") { NatDb.get(ctx).estrenos(kind, 30) } }
+        item(key = "new") { FetchRow("Recién agregadas", onOpen, ck = "k$kind:new") { NatDb.get(ctx).latest(kind, 30) } }
+        items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }, ck = "k$kind:g:$name") { NatDb.get(ctx).byGroup(kind, name, 30, 0, "year") } }
     }
 }
 
@@ -445,7 +444,7 @@ private fun Backdrop(info: NatTmdb.Info?) {
 private fun Facts(info: NatTmdb.Info?, fallback: String) {
     val parts = listOfNotNull(info?.year?.ifBlank { null }, info?.rating?.takeIf { it > 0 }?.let { "★ " + String.format("%.1f", it) }, info?.genres?.ifBlank { null }, fallback.ifBlank { null })
     if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), color = Color(0xFFD6D9DC), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-    if (info == null && NatTmdb.key(LocalContext.current).isBlank()) Text("Para ver sinopsis, actores y fondos, agrega tu clave de TMDB en Ajustes de la app.", color = Color(0xFFFFB13D), fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+    if (info == null && NatTmdb.key(LocalContext.current).isBlank()) Text("Para ver sinopsis, actores y fondos, agrega tu clave de TMDB en Ajustes (menú de la izquierda, al final).", color = Color(0xFFFFB13D), fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
     if (!info?.overview.isNullOrBlank()) Text(info!!.overview, color = Color(0xFFC9CED6), fontSize = 16.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp).widthIn(max = 640.dp))
 }
 
@@ -504,7 +503,7 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit, onOpen: (NatDb.Item
         // Actores y actrices, y parecidos (misma categoría)
         Column(Modifier.padding(start = 48.dp, bottom = 30.dp)) {
             info?.let { CastRow(it) }
-            FetchRow("Parecidos", onOpen) { NatDb.get(ctx).similar(m) }
+            FetchRow("Parecidos", onOpen, ck = "sim:" + m.id) { NatDb.get(ctx).similar(m) }
         }
         }
     }
@@ -705,7 +704,7 @@ private fun LiveScreen(onOpen: (NatDb.Item) -> Unit) {
     var sel by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
     var limit by remember(sel) { mutableIntStateOf(60) }
-    LaunchedEffect(Unit) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).groups(NatDb.LIVE) }; if (sel.isEmpty()) sel = groups.firstOrNull()?.first.orEmpty() }
+    LaunchedEffect(Unit) { groups = (Mem.m["groups:${NatDb.LIVE}"] as? List<Pair<String, Int>>) ?: withContext(Dispatchers.IO) { NatDb.get(ctx).groups(NatDb.LIVE) }.also { Mem.m["groups:${NatDb.LIVE}"] = it }; if (sel.isEmpty()) sel = groups.firstOrNull()?.first.orEmpty() }
     LaunchedEffect(sel, limit) { if (sel.isNotEmpty()) items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(NatDb.LIVE, sel, limit) } }
     if (groups.isEmpty()) { Empty(); return }
     // Ventana: desde la media hora actual, 3 horas
@@ -836,7 +835,7 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
             k == "plat" -> {
                 // Plataformas detectadas en tus listas, con su logo
                 var plats by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
-                LaunchedEffect(Unit) { plats = withContext(Dispatchers.IO) { NatDb.get(ctx).platforms() } }
+                LaunchedEffect(Unit) { plats = (Mem.m["plats"] as? List<String>) ?: withContext(Dispatchers.IO) { NatDb.get(ctx).platforms() }.also { Mem.m["plats"] = it } }
                 val loader = remember { coil.ImageLoader.Builder(ctx).components { add(coil.decode.SvgDecoder.Factory()) }.build() }
                 if (plats.isEmpty()) Text("Tus listas no traen categorías de plataformas (Netflix, Disney+, Max…).", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
                 LazyVerticalGrid(GridCells.Adaptive(220.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, end = 40.dp, bottom = 60.dp),
@@ -858,8 +857,8 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
             k.startsWith("plat:") -> {
                 val p = k.removePrefix("plat:")
                 LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
-                    item { FetchRow("Películas", onOpen) { NatDb.get(ctx).byPlat(p, NatDb.MOVIE, 40) } }
-                    item { FetchRow("Series", onOpen) { NatDb.get(ctx).byPlat(p, NatDb.SERIES, 40) } }
+                    item { FetchRow("Películas", onOpen, ck = "plat:$p:m") { NatDb.get(ctx).byPlat(p, NatDb.MOVIE, 40) } }
+                    item { FetchRow("Series", onOpen, ck = "plat:$p:s") { NatDb.get(ctx).byPlat(p, NatDb.SERIES, 40) } }
                 }
             }
             else -> {
@@ -869,8 +868,8 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
                 val g = groups
                 if (g != null && g.isEmpty()) Text("Tus listas no traen contenido de esta sección.", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
                 LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
-                    item(key = "all") { FetchRow("Todo", onOpen) { NatDb.get(ctx).byTag(tag, 40) } }
-                    items(g.orEmpty(), key = { it.first }) { (name, _) -> FetchRow(name, onOpen) { NatDb.get(ctx).byTagGroup(tag, name, 40) } }
+                    item(key = "all") { FetchRow("Todo", onOpen, ck = "tag:$tag:all") { NatDb.get(ctx).byTag(tag, 40) } }
+                    items(g.orEmpty(), key = { it.first }) { (name, _) -> FetchRow(name, onOpen, ck = "tag:$tag:$name") { NatDb.get(ctx).byTagGroup(tag, name, 40) } }
                 }
             }
         }
@@ -879,9 +878,8 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
 
 /** Fila con título que se llena desde la base solo cuando aparece en pantalla */
 @Composable
-private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, onAll: (() -> Unit)? = null, load: () -> List<NatDb.Item>) {
-    var items by remember(title) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
-    LaunchedEffect(title) { items = withContext(Dispatchers.IO) { load() } }
+private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, onAll: (() -> Unit)? = null, ck: String = title, load: () -> List<NatDb.Item>) {
+    val items = memo("row:$ck", emptyList<NatDb.Item>(), load)
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
@@ -894,6 +892,23 @@ private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, onAll: (() -> 
 
 
 
+
+// ---------------- Memoria de pantallas: al cambiar de pestaña no se vuelve a leer nada ----------------
+object Mem { val m = java.util.concurrent.ConcurrentHashMap<String, Any>() }
+@Suppress("UNCHECKED_CAST")
+@Composable
+fun <T : Any> memo(key: String, empty: T, load: () -> T): T {
+    var v by remember(key) { mutableStateOf((Mem.m[key] as T?) ?: empty) }
+    LaunchedEffect(key) {
+        if (!Mem.m.containsKey(key)) {
+            val r = withContext(Dispatchers.IO) { load() }
+            // lo vacío no se guarda (p. ej. el Top 10 antes de tener la clave de TMDB)
+            if (!(r is Collection<*> && r.isEmpty()) && !(r is String && r.isEmpty())) Mem.m[key] = r
+            v = r
+        }
+    }
+    return v
+}
 
 // ---------------- Calificar (1 a 5 estrellas, por perfil) ----------------
 @Composable
@@ -937,10 +952,9 @@ private fun CastRow(info: NatTmdb.Info) {
 @Composable
 private fun Greeting(name: String) {
     val ctx = LocalContext.current
-    var counts by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { counts = withContext(Dispatchers.IO) { val d = NatDb.get(ctx)
+    val counts = memo("counts", "") { val d = NatDb.get(ctx)
         val f = { n: Int -> java.text.NumberFormat.getIntegerInstance(java.util.Locale("es", "CO")).format(n.toLong()) }
-        f(d.count(NatDb.LIVE)) + " canales en vivo · " + f(d.count(NatDb.MOVIE)) + " películas · " + f(d.count(NatDb.SERIES)) + " series" } }
+        f(d.count(NatDb.LIVE)) + " canales en vivo · " + f(d.count(NatDb.MOVIE)) + " películas · " + f(d.count(NatDb.SERIES)) + " series" }
     val now = java.util.Calendar.getInstance(); val h = now.get(java.util.Calendar.HOUR_OF_DAY)
     val saludo = if (h < 12) "Buenos días" else if (h < 19) "Buenas tardes" else "Buenas noches"
     val fecha = SimpleDateFormat("EEEE, d 'de' MMMM", java.util.Locale("es")).format(now.time).replaceFirstChar { it.uppercase() }
@@ -998,9 +1012,8 @@ private fun FilterChips(onGo: (String) -> Unit) {
 @Composable
 private fun Top10Row(tv: Boolean, onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
-    var list by remember(tv) { mutableStateOf<List<Pair<NatDb.Item, NatTmdb.Trend>>>(emptyList()) }
-    LaunchedEffect(tv) { list = withContext(Dispatchers.IO) { val db = NatDb.get(ctx)
-        NatTmdb.trending(ctx, tv).mapNotNull { t -> db.findTitle(if (tv) NatDb.SERIES else NatDb.MOVIE, t.title, t.year)?.let { it to t } }.distinctBy { it.first.id }.take(10) } }
+    val list = memo("top10:$tv", emptyList<Pair<NatDb.Item, NatTmdb.Trend>>()) { val db = NatDb.get(ctx)
+        NatTmdb.trending(ctx, tv).mapNotNull { t -> db.findTitle(if (tv) NatDb.SERIES else NatDb.MOVIE, t.title, t.year)?.let { it to t } }.distinctBy { it.first.id }.take(10) }
     if (list.isEmpty()) return
     Column(Modifier.padding(top = 16.dp)) {
         Text(if (tv) "Top 10 series de hoy" else "Top 10 películas de hoy", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
@@ -1033,9 +1046,8 @@ private fun Top10Row(tv: Boolean, onOpen: (NatDb.Item) -> Unit) {
 @Composable
 private fun LiveRow(onGo: (String) -> Unit, onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
-    var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
-    var total by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { val db = NatDb.get(ctx); total = db.count(NatDb.LIVE); items = db.groups(NatDb.LIVE).firstOrNull()?.let { db.byGroup(NatDb.LIVE, it.first, 20) }.orEmpty() } }
+    val items = memo("liveRow", emptyList<NatDb.Item>()) { val db = NatDb.get(ctx); db.groups(NatDb.LIVE).firstOrNull()?.let { db.byGroup(NatDb.LIVE, it.first, 20) }.orEmpty() }
+    val total = memo("liveTotal", 0) { NatDb.get(ctx).count(NatDb.LIVE) }
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 16.dp)) {
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp)) {
@@ -1084,5 +1096,25 @@ private fun ContinueRow() {
                 }
             }
         }
+    }
+}
+
+/** Destacado del Inicio: primero lo que está en tendencia y tiene sinopsis, luego lo más nuevo */
+object NatHero {
+    fun picks(ctx: android.content.Context): List<NatDb.Item> {
+        val db = NatDb.get(ctx)
+        val latest = (db.latest(NatDb.MOVIE, 10) + db.latest(NatDb.SERIES, 6)).shuffled()
+        if (NatTmdb.key(ctx).isBlank()) return latest.take(6)
+        val trend = try {
+            (NatTmdb.trending(ctx, false).take(12).mapNotNull { t -> db.findTitle(NatDb.MOVIE, t.title, t.year) } +
+                NatTmdb.trending(ctx, true).take(8).mapNotNull { t -> db.findTitle(NatDb.SERIES, t.title, t.year) })
+        } catch (_: Exception) { emptyList() }
+        val out = ArrayList<NatDb.Item>(); var tries = 0
+        for (it in (trend + latest).distinctBy { it.id }) {
+            if (out.size >= 6 || tries >= 16) break
+            tries++
+            if (NatTmdb.info(ctx, it)?.overview?.isNotBlank() == true) out.add(it)
+        }
+        return if (out.size >= 3) out else (out + latest).distinctBy { it.id }.take(6)
     }
 }

@@ -30,6 +30,11 @@ import java.io.File
 
 /** Pantalla principal: la interfaz glass (HTML) dentro de un WebView, con puente nativo. */
 class MainActivity : ComponentActivity() {
+    companion object {
+        private var inst: java.lang.ref.WeakReference<MainActivity>? = null
+        /** La versión nativa pide a la app que le vuelva a mandar listas, perfiles y la clave de TMDB */
+        fun syncNative() { inst?.get()?.js("window.MV&&MV.natSyncNow&&MV.natSyncNow()") }
+    }
     lateinit var web: WebView
     lateinit var preview: Preview
     private lateinit var bridge: Bridge
@@ -75,6 +80,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        inst = java.lang.ref.WeakReference(this)
         // Carátulas guardadas en el equipo y reducidas al tamaño de pantalla (más rápido y menos memoria)
         try { ImgCache.init(this, BuildConfig.FLAVOR == "tv" || (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION || packageManager.hasSystemFeature("android.software.leanback")) } catch (_: Throwable) {}
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)

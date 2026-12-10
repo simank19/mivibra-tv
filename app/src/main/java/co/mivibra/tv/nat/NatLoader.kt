@@ -15,12 +15,17 @@ object NatLoader {
     private const val MAX_AGE = 12 * 3600_000L
 
     /** Listas que manda la app (solo las encendidas). Se guardan para abrir la versión nativa sin la app web. */
+    /** Sube cuando llega (o cambia) la clave de TMDB: la pantalla vuelve a pedir sinopsis, fondos y el Top 10 */
+    val keyVer = androidx.compose.runtime.mutableIntStateOf(0)
     fun saveLists(ctx: Context, json: String) {
         // Llega {lists:[…], tmdb:"clave"} (o solo la lista de listas, versión anterior)
         val o = try { if (json.trim().startsWith("{")) JSONObject(json) else null } catch (_: Exception) { null }
         val e = ctx.getSharedPreferences("nat", 0).edit()
         if (o != null) {
-            e.putString("lists", (o.optJSONArray("lists") ?: JSONArray()).toString()); e.putString("tmdb", o.optString("tmdb"))
+            e.putString("lists", (o.optJSONArray("lists") ?: JSONArray()).toString()); 
+            // Una sincronización temprana (antes de que la cuenta traiga la clave) ya no borra la clave guardada
+            val nk = o.optString("tmdb").trim(); val ok = ctx.getSharedPreferences("nat", 0).getString("tmdb", "").orEmpty()
+            if (nk.isNotBlank() && nk != ok) { e.putString("tmdb", nk); keyVer.intValue++ }
             // Perfiles, categorías infantiles elegidas por el adulto y PIN +18 (los PIN llegan cifrados, igual que en la app)
             e.putString("profiles", (o.optJSONArray("profiles") ?: JSONArray()).toString()); e.putString("pid", o.optString("pid"))
             e.putString("kidsGroups", (o.optJSONArray("kidsGroups") ?: JSONArray()).toString()); e.putString("adultPin", o.optString("adultPin"))
