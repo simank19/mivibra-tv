@@ -695,6 +695,8 @@
     tdCat: function (c) { catSel = c; MV.rerender(); },
     tdSysOpen: function (id) { sysSel = id || ''; catSel = 'Todos'; MV.rerender(); window.scrollTo(0, 0); },
     tdOpen: function (id) { var g = byId(id); if (g) detail(g); },
+    // Desde la tienda de la versión de TV: abre la tienda con ese juego (carga la lista si hace falta)
+    natTd: function (id) { load().then(function () { MV.go('tienda'); setTimeout(function () { var g = byId(id); if (g) detail(g); }, 300); }); },
     tdGet: function (id) { var g = byId(id); if (g) install(g); },
     tdUpdAll: function () { updates().reduce(function (p, g) { return p.then(function () { return install(g); }); }, Promise.resolve()); },
     tdPlay: function (id) { var g = byId(id); if (g) { if (MV.modalOpen()) MV.closeModal(true); if ((!g.formato || g.formato === 'web') && MV.onlineMenu && MV.onlineHas(g.id)) MV.onlineMenu(g.id, function () { play(g); }); else play(g); } },

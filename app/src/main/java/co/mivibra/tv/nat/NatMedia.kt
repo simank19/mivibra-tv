@@ -63,6 +63,22 @@ object NatMedia {
         return out
     }
 
+    // ---- MiVibra Games Store: la lista vive en la web (movimiento/tienda.json) ----
+    data class StoreGame(val id: String, val name: String, val art: String, val sys: String, val cat: String, val desc: String, val rom: Boolean)
+    private fun driveImg(p: String): String {
+        val m = Regex("drive\\.google\\.com/(?:file/d/|open\\?id=|uc\\?(?:export=download&)?id=)([\\w-]{10,})").find(p)
+        return if (m != null) "https://drive.google.com/thumbnail?id=" + m.groupValues[1] + "&sz=w400" else if (p.startsWith("http")) p else ""
+    }
+    fun store(ctx: Context): List<StoreGame> {
+        val raw = try { text("https://simank19.github.io/mivibra-tv/movimiento/tienda.json?t=" + System.currentTimeMillis() / 600000).also { ctx.getSharedPreferences("nat", 0).edit().putString("storeCat", it).apply() } }
+            catch (e: Exception) { ctx.getSharedPreferences("nat", 0).getString("storeCat", null) ?: throw e }
+        val a = JSONObject(raw).optJSONArray("juegos") ?: JSONArray()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("tipo") != "dlc" && it.optString("id").isNotBlank() }.map {
+            StoreGame(it.optString("id"), it.optString("nombre"), driveImg(it.optString("portada")), it.optString("sistema"), it.optString("categoria"),
+                it.optString("corto").ifBlank { it.optString("descripcion") }, it.optString("formato") == "rom")
+        }
+    }
+
     // ---- Juegos: los que la app encontró en tus memorias y discos ----
     data class Game(val path: String, val name: String, val sys: String, val color: String)
     fun games(ctx: Context): List<Game> = try { val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("games", "[]"))

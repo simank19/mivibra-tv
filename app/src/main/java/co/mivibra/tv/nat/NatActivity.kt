@@ -1720,11 +1720,15 @@ private fun GamesScreen(pid: String, onBack: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     val systems = remember(all) { all.groupBy { it.sys }.map { it.key to it.value.size }.sortedByDescending { it.second } }
     val shown = remember(all, sys, q) { all.filter { (sys.isEmpty() || it.sys == sys) && (q.isBlank() || it.name.contains(q.trim(), true)) } }
+    var tab by rememberSaveable { mutableStateOf(if (all.isEmpty()) "store" else "mine") }
     Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
         SearchHead("Juegos", "Buscar juego…", q, { q = it }, {}, onBack) {
-            Pill("Modo consola y más", false) { openWeb(ctx, "nav|games", pid) }
+            Pill("Mis juegos", tab == "mine") { tab = "mine" }
+            Pill("MiVibra Games Store", tab == "store") { tab = "store" }
+            Pill("Modo consola", false) { openWeb(ctx, "nav|games", pid) }
             Pill("Movimiento", false) { openWeb(ctx, "nav|movimiento", pid) }
         }
+        if (tab == "store") { GameStore(pid, q); return@Column }
         if (all.isEmpty()) { Text("Aún no hay juegos. Abre «Modo consola y más» y usa «Buscar juegos» para encontrar tus ROMs en la memoria, USB o discos.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp)); return@Column }
         LazyRow(contentPadding = PaddingValues(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Pill("Todo · " + all.size, sys.isEmpty()) { sys = "" } }
@@ -1808,5 +1812,51 @@ private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit
             Row(Modifier.padding(top = 10.dp)) { Pill("Abrir todos los ajustes", false) { openWeb(ctx, "nav|settings", pid) } }
         } }
         if (msg.isNotBlank()) item { Text(msg, color = Color(0xFF7BE0A0), fontSize = 15.sp) }
+    }
+}
+
+
+// ---------------- MiVibra Games Store (todos los juegos son gratis) ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun GameStore(pid: String, q: String) {
+    val ctx = LocalContext.current
+    var all by remember { mutableStateOf<List<NatMedia.StoreGame>?>(Mem.m["store"] as? List<NatMedia.StoreGame>) }
+    var err by remember { mutableStateOf("") }
+    var sec by rememberSaveable { mutableStateOf("") }
+    var sel by remember { mutableStateOf<NatMedia.StoreGame?>(null) }
+    LaunchedEffect(Unit) { if (all == null) try { val r = withContext(Dispatchers.IO) { NatMedia.store(ctx) }; Mem.m["store"] = r; all = r } catch (e: Exception) { all = emptyList(); err = "No se pudo abrir la tienda: " + (e.message ?: "sin conexión") } }
+    val l = all ?: run { Text("Cargando la tienda…", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    if (l.isEmpty()) { Text(err.ifBlank { "La tienda está vacía." }, color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    val g = sel
+    if (g != null) {
+        BackHandler { sel = null }
+        Row(Modifier.fillMaxSize().padding(top = 6.dp)) {
+            Box(Modifier.size(260.dp, 340.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1A1C21)), contentAlignment = Alignment.Center) {
+                if (g.art.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(g.art).size(520, 680).build(), g.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Text(g.name.take(2).uppercase(), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black)
+            }
+            Column(Modifier.padding(start = 28.dp).weight(1f)) {
+                Text(g.name, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
+                Text(listOf(if (g.rom) g.sys else "Juego de MiVibra", g.cat).filter { it.isNotBlank() }.joinToString("  ·  "), color = Color(0xFFD6D9DC), fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
+                if (g.desc.isNotBlank()) Text(g.desc, color = Color(0xFFE2E5EA), fontSize = 16.sp, lineHeight = 23.sp, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
+                Row(Modifier.padding(top = 20.dp)) {
+                    WhiteBtn("Obtener o jugar") { openWeb(ctx, "natTd|" + g.id, pid) }
+                    Spacer(Modifier.width(10.dp)); Pill("Volver", false) { sel = null }
+                }
+                Text("Gratis. Al obtenerlo se descarga en el equipo y luego funciona sin internet.", color = Color(0xFFA39C94), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+        return
+    }
+    val systems = remember(l) { l.filter { it.rom }.map { it.sys }.filter { it.isNotBlank() }.distinct() }
+    val shown = l.filter { (if (sec.isEmpty()) !it.rom else it.rom && it.sys == sec) && (q.isBlank() || it.name.contains(q.trim(), true)) }
+    LazyRow(contentPadding = PaddingValues(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Pill("Juegos de MiVibra", sec.isEmpty()) { sec = "" } }
+        items(systems, key = { it }) { s -> Pill(s, sec == s) { sec = s } }
+    }
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        itemsIndexed(shown, key = { _, x -> x.id }) { _, x -> ArtCard(x.name, x.cat.ifBlank { x.sys }, x.art) { sel = x } }
     }
 }

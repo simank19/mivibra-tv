@@ -2261,15 +2261,23 @@
   function natImport(ls) {
     if (!A || !A.natImport) return;
     var NATIVE_T = { m3u: 1, url: 1, file: 1, xtream: 1, stremio: 1, '': 1 };   // los addons de Stremio los lee la versión de TV directo
-    ls.filter(function (l) { return !NATIVE_T[l.type]; }).forEach(function (l) {
-      var its = (S.items || []).filter(function (i) { return i.list === l.id && i.type !== 'book'; }).map(function (i, n) {
+    ls.filter(function (l) { return !NATIVE_T[l.type]; }).forEach(function (l) { natImportItems(l, (S.items || []).filter(function (i) { return i.list === l.id; })); });
+  }
+  function natImportItems(l, items) {
+      var its = (items || []).filter(function (i) { return i.type !== 'book'; }).map(function (i, n) {
         return { key: i.key, type: i.type, name: i.name, group: i.group, poster: i.poster || '', logo: i.logo || '', url: i.url || '', tvg: i.tvg || '', stk: i.stk || undefined, ord: n,
-          episodes: i.type === 'series' ? (i.episodes || []).map(function (e) { return { season: e.season, ep: e.ep, title: e.title, url: e.url || '', stk: e.stk || undefined }; }) : undefined };
+          episodes: i.type === 'series' ? (i.episodes || []).map(function (e) { return { season: e.season, ep: e.ep, title: e.title, url: e.url || '', stk: e.stk || undefined }; }) : undefined,
+          st: i.st ? { id: i.st.id, type: i.st.type, ty: i.st.ty || '' } : undefined, base: i.st && l.url ? String(l.url).replace(/\/manifest\.json.*$/, '') : undefined };
       });
       if (!its.length) return;   // la app todavía no la ha cargado: se pasa la próxima vez
       for (var k = 0; k < its.length; k += 1500) A.natImport(l.id, JSON.stringify(its.slice(k, k + 1500)), k === 0, k + 1500 >= its.length);
-    });
   }
+  // Con la versión de TV abierta la app no arma su catálogo: igual lee las listas que solo ella sabe leer y se las pasa (cada 6 horas)
+  setTimeout(function natOthers() {
+    if (!A || !A.natImport || !A.hasNative || !A.hasNative() || !MV.natLoadOthers || !S.lists) return;
+    if (Date.now() - MV.load('natOthersAt', 0) < 6 * 3600e3) return;
+    MV.natLoadOthers(natImportItems).then(function () { MV.save('natOthersAt', Date.now()); });
+  }, 12000);
   // La versión nativa pide abrir una sección (Música, Lectura, Juegos…) con el mismo perfil
   MV.natGo = function (act, arg, pid) {
     (function w(n) {

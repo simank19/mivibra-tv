@@ -112,8 +112,16 @@ object NatLoader {
                 val name = o.optString("name"); if (name.isBlank()) continue
                 val grp = o.optString("group").ifBlank { "Otros" }
                 val logo = o.optString("poster").ifBlank { o.optString("logo") }
-                val url = playable(o) ?: if (kind == NatDb.SERIES) "" else continue
                 val id = "$list:i:" + o.optString("key").ifBlank { name }
+                // Títulos de addons (se piden los enlaces al reproducir)
+                val st = o.optJSONObject("st")
+                if (st != null && st.optString("id").isNotBlank()) {
+                    val ref = st.optString("ty").ifBlank { st.optString("type") } + ":" + st.optString("id")
+                    val b = o.optString("base")
+                    w.item(id, kind, name, grp, logo, if (kind == NatDb.SERIES) "" else "stremio:$ref", list, o.optInt("ord", i), JSONObject().put("st", ref).put("b", b).toString(), "")
+                    continue
+                }
+                val url = playable(o) ?: if (kind == NatDb.SERIES) "" else continue
                 if (kind == NatDb.SERIES) {
                     val eps = o.optJSONArray("episodes") ?: continue
                     var any = false

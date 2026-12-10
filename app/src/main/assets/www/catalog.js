@@ -1583,6 +1583,12 @@
   // ---------- Carga y combinación de todas las listas ----------
   function retag(o) { if (o.type === 'book') return o; try { return tags(o); } catch (e) { return o; } }
   var ST_V = 6, ST_SESSION = {}; // sube cuando cambia la forma de leer los addons (fuerza recargarlos)
+  /** Versión de TV: las listas que solo la app sabe leer (plugins, Jellyfin, Plex, páginas web, MAC…) se leen aquí y se le pasan */
+  MV.natLoadOthers = function (each) {
+    var NT = { m3u: 1, url: 1, file: 1, xtream: 1, stremio: 1, '': 1 };
+    var ls = (S.lists || []).filter(function (l) { return MV.listOn(l) && !NT[l.type || ''] && l.type !== 'books'; });
+    return ls.reduce(function (p, l) { return p.then(function () { return loadList(l, false, false).then(function (items) { each(l, items || []); }).catch(function () {}); }); }, Promise.resolve());
+  };
   function loadList(list, force, bg, stale) { return MV.hold('list-' + list.id, 'Cargando lista · ' + String(list.name || '').slice(0, 50), loadList0(list, force, bg, stale)); }
   function loadList0(list, force, bg, stale) {
     // En segundo plano los addons se leen completos (todas las páginas de cada catálogo); al abrir, rápido

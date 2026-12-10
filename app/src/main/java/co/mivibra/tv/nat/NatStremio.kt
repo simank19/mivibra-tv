@@ -29,17 +29,25 @@ object NatStremio {
             for (ci in 0 until cats.length()) {
                 val c = cats.optJSONObject(ci) ?: continue
                 val type = c.optString("type"); if (Regex("(?i)^(tv|channel|channels|events?|radio)$").matches(type)) continue
-                // Catálogos que exigen búsqueda o género no se pueden listar
-                val ex = c.optJSONArray("extra"); var needs = false
-                if (ex != null) for (i in 0 until ex.length()) { val e = ex.optJSONObject(i) ?: continue; if (e.optBoolean("isRequired") && e.optString("name") != "skip") needs = true }
-                c.optJSONArray("extraRequired")?.let { r -> for (i in 0 until r.length()) if (r.optString(i) != "skip") needs = true }
-                if (needs) continue
-                val kind = if (type == "series" || type == "anime") NatDb.SERIES else NatDb.MOVIE
-                val grp = c.optString("name").ifBlank { c.optString("id") }
+                // Requisitos del catálogo: búsqueda (no se puede listar) o género (se piden sus primeros géneros por separado)
+                val ex = c.optJSONArray("extra"); val req = HashSet<String>(); var genres: List<String> = emptyList()
+                if (ex != null) for (i in 0 until ex.length()) { val e = ex.optJSONObject(i) ?: continue
+                    if (e.optBoolean("isRequired")) req.add(e.optString("name"))
+                    if (e.optString("name") == "genre") genres = e.optJSONArray("options")?.let { o -> (0 until o.length()).map { o.optString(it) } }.orEmpty() }
+                c.optJSONArray("extraRequired")?.let { r -> for (i in 0 until r.length()) req.add(r.optString(i)) }
+                if (c.optJSONArray("genres") != null && genres.isEmpty()) genres = c.optJSONArray("genres")!!.let { o -> (0 until o.length()).map { o.optString(it) } }
+                req.remove("skip")
+                if (req.any { it != "genre" }) continue
+                val kind = if (type == "series" || type == "anime" || type == "tv") NatDb.SERIES else NatDb.MOVIE
+                val cname = c.optString("name").ifBlank { c.optString("id") }
+                val passes: List<String?> = if ("genre" in req) genres.take(12) else listOf(null)
+                for (g in passes) {
+                val grp = if (g != null) "$cname · $g" else cname
                 progress("$lname: leyendo $grp…")
                 var skip = 0; var got = 0; var lastFirst = ""
-                while (got < 500 && total < 8000) {
-                    val u = b + "/catalog/" + Uri.encode(type) + "/" + Uri.encode(c.optString("id")) + (if (skip > 0) "/skip=$skip" else "") + ".json"
+                while (got < (if (g != null) 200 else 500) && total < 8000) {
+                    val extras = listOfNotNull(g?.let { "genre=" + Uri.encode(it) }, if (skip > 0) "skip=$skip" else null).joinToString("&")
+                    val u = b + "/catalog/" + Uri.encode(type) + "/" + Uri.encode(c.optString("id")) + (if (extras.isNotEmpty()) "/$extras" else "") + ".json"
                     val metas = try { json(u).optJSONArray("metas") } catch (_: Exception) { null } ?: break
                     if (metas.length() == 0) break
                     val first = metas.optJSONObject(0)?.optString("id").orEmpty(); if (first == lastFirst) break; lastFirst = first
@@ -56,7 +64,9 @@ object NatStremio {
                     skip += metas.length()
                     if (metas.length() < 20) break
                 }
+                }
             }
+            if (total == 0) throw Exception("el addon no trae catálogos para listar (solo da enlaces al reproducir)")
             w.done()
             db.replaceList(list, tmp, mark)
         } catch (e: Exception) { w.fail(); db.keepTmp(list, tmp); throw e }
