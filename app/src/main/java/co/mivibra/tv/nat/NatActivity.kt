@@ -108,7 +108,7 @@ private val NAV = listOf(
     NavIt("tag:${Cls.NOVELA}", "Novelas", Ic.novela), NavIt("tag:${Cls.ANIME}", "Anime", Ic.anime), NavIt("tag:${Cls.DORAMA}", "Doramas", Ic.dorama),
     NavIt("tag:${Cls.KIDS}", "Infantil", Ic.kids), NavIt("tag:${Cls.DOCU}", "Docs", Ic.docu), NavIt("plat", "Plataformas", Ic.star),
     NavIt("4", "Buscar", Ic.search), NavIt("5", "Mi lista", Ic.heart),
-    NavIt("radio", "Radio", Ic.radio),
+    NavIt("radio", "Radio", Ic.radio), NavIt("adult", "+18", Ic.lock),
     NavIt("web:nav|youtube", "YouTube", Ic.play), NavIt("web:openStreams|twitch", "Twitch", Ic.live), NavIt("web:openStreams|kick", "Kick", Ic.live),
     NavIt("web:nav|browser", "Navegador", Ic.globe),
     NavIt("web:nav|music", "Música", Ic.music), NavIt("web:nav|podcast", "Podcast", Ic.podcast),
@@ -139,6 +139,7 @@ private fun NatApp(onClose: () -> Unit) {
     val profiles = remember { Profiles.all(ctx) }
     var who by remember { mutableStateOf(if (profiles.size <= 1) profiles.firstOrNull() ?: Profiles.P("", "", false, "", "") else Profiles.recent(ctx, profiles)) }
     var adult by remember { mutableStateOf(false) }
+    var afterAdult by remember { mutableStateOf<String?>(null) }
     var askAdult by remember { mutableStateOf(false) }
     fun reload(force: Boolean) {
         scope.launch {
@@ -185,6 +186,12 @@ private fun NatApp(onClose: () -> Unit) {
                 SideBar(NAV, sel = coll ?: tab.toString(), onPick = { n ->
                     when {
                         n.key.startsWith("web:") -> openWeb(ctx, n.key.removePrefix("web:"), me.id)   // Música, Juegos… de la app
+                        n.key == "adult" -> when {
+                            me.kids -> {}
+                            Profiles.adultPin(ctx).isBlank() -> openWeb(ctx, "nav|settings", me.id)   // primero hay que crear el usuario +18 y su PIN
+                            adult -> coll = "adult"
+                            else -> { afterAdult = "adult"; askAdult = true }
+                        }
                         n.key.startsWith("tag:") || n.key == "plat" || n.key == "radio" -> coll = n.key
                         else -> { coll = null; tab = n.key.toInt() }
                     } }, first = navFirst)
@@ -193,7 +200,7 @@ private fun NatApp(onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(top = 18.dp, end = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (tab == 0 && coll == null) Greeting(me.name) else Text(if (coll != null) "" else TABS.getOrElse(tab) { "" }, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
                         Spacer(Modifier.weight(1f))
-                        if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) RoundIc(Ic.lock, adult) { if (adult) adult = false else askAdult = true }
+                        if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) RoundIc(Ic.lock, adult) { if (adult) adult = false else { afterAdult = "adult"; askAdult = true } }
                         RoundIc(Ic.refresh) { reload(true) }
                         UpdateButton()
                         Spacer(Modifier.width(8.dp))
@@ -208,7 +215,7 @@ private fun NatApp(onClose: () -> Unit) {
                     remember(sig) { if (Mem.sig != sig) { Mem.m.clear(); Mem.sig = sig }; 0 }
                     key(ver, kv) {
                         val ck = coll
-                        if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
+                        if (ck == "adult") AdultScreen(onOpen = go, onBack = { coll = null }) else if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
                                 when { k.startsWith("web:") -> openWeb(ctx, k.removePrefix("web:"), me.id); k.startsWith("tab:") -> { coll = null; tab = k.removePrefix("tab:").toInt() }; else -> coll = k } }) }
                             1 -> LiveScreen(onOpen = go)
@@ -221,7 +228,7 @@ private fun NatApp(onClose: () -> Unit) {
                 }
             }
             detail?.let { DetailScreen(it, onClose = { detail = null }, onOpen = { x -> detail = null; go(x) }) }
-            if (askAdult) PinDialog("PIN +18", Profiles.adultPin(ctx), onOk = { askAdult = false; adult = true }, onCancel = { askAdult = false })
+            if (askAdult) PinDialog("PIN +18", Profiles.adultPin(ctx), onOk = { askAdult = false; adult = true; afterAdult?.let { coll = it }; afterAdult = null }, onCancel = { askAdult = false; afterAdult = null })
             series?.let { SeriesScreen(it, onClose = { series = null }) }
         }
     }
@@ -374,17 +381,20 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
     var all by remember(kind) { mutableStateOf<String?>(null) }
     var finding by remember(kind) { mutableStateOf(false) }
     if (finding) { SectionSearch(if (kind == NatDb.SERIES) "series" else "películas", { q -> NatDb.get(ctx).search(q, 200, kind) }, onOpen) { finding = false }; return }
-    val g = memo<List<Pair<String, Int>>?>("groups:$kind", null) { NatDb.get(ctx).groups(kind) } ?: return
-    if (g.isEmpty()) { Empty(); return }
     val a = all
     if (a != null) { BackHandler { all = null }; GroupGrid(kind, a, onOpen, onBack = { all = null }); return }
+    // El buscador va siempre arriba (aunque las categorías sigan cargando)
+    Column(Modifier.fillMaxSize()) {
+    Row(Modifier.padding(top = 4.dp)) { Pill("🔍 Buscar en " + (if (kind == NatDb.SERIES) "series" else "películas"), false) { finding = true } }
+    val g = memo<List<Pair<String, Int>>?>("groups:$kind", null) { NatDb.get(ctx).groups(kind) } ?: return@Column
+    if (g.isEmpty()) { Empty(); return@Column }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
-        item(key = "find") { Row(Modifier.padding(top = 4.dp)) { Pill("🔍 Buscar en " + (if (kind == NatDb.SERIES) "series" else "películas"), false) { finding = true } } }
         item(key = "est") { FetchRow("De estreno", onOpen, ck = "k$kind:est") { NatDb.get(ctx).estrenos(kind, 30) } }
         item(key = "new") { FetchRow("Recién agregadas", onOpen, ck = "k$kind:new") { NatDb.get(ctx).latest(kind, 30) } }
         // Categorías automáticas (géneros y décadas) antes de las de la lista; las vacías no se muestran
         items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "k$kind:a:${a.name}") { NatDb.get(ctx).byAuto(a, kind, 0, 30) } }
         items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }, ck = "k$kind:g:$name") { NatDb.get(ctx).byGroup(kind, name, 30, 0, "year") } }
+    }
     }
 }
 
@@ -1343,6 +1353,33 @@ private fun RadioScreen(onBack: () -> Unit) {
                         }
                         Pill(if (s.url in favs) "★" else "☆", s.url in favs) { Radio.toggleFav(ctx, s); favTick++ }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+// ---------------- +18 (solo con el PIN del usuario adulto; nunca en perfiles infantiles) ----------------
+@Composable
+private fun AdultScreen(onOpen: (NatDb.Item) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    BackHandler { onBack() }
+    var groups by remember { mutableStateOf<List<Triple<Int, String, Int>>?>(null) }
+    LaunchedEffect(Unit) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).adultGroups() } }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("‹ Volver", false) { onBack() }
+            Text("+18", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp))
+        }
+        val g = groups
+        when {
+            g == null -> Text("Cargando…", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(12.dp))
+            g.isEmpty() -> Text("Tus listas no traen categorías para adultos.", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
+            else -> LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
+                items(g, key = { it.first.toString() + "|" + it.second }) { (k, name, n) ->
+                    val label = (when (k) { NatDb.LIVE -> "En vivo"; NatDb.SERIES -> "Series"; else -> "Películas" }) + " · " + name + " · " + n
+                    FetchRow(label, onOpen, ck = "adult:$k:$name") { NatDb.get(ctx).byAdult(k, name, 40) }
                 }
             }
         }

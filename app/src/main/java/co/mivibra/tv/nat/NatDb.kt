@@ -100,7 +100,16 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     @Volatile var pid = ""
     @Volatile var kidsOnly = false
     @Volatile var adultOk = false
-    private val F get() = (if (kidsOnly) " AND kids=1" else "") + (if (!adultOk || kidsOnly) " AND adult=0" else "")
+    // Lo +18 nunca sale en las secciones normales (como en la app): solo en la sección +18, con el PIN
+    private val F get() = (if (kidsOnly) " AND kids=1" else "") + " AND adult=0"
+    /** Sección +18: categorías para adultos de tus listas (canales, películas y series) */
+    fun adultGroups(): List<Triple<Int, String, Int>> {
+        if (!adultOk || kidsOnly) return emptyList()
+        return readableDatabase.rawQuery("SELECT kind, grp, COUNT(DISTINCT dk) n FROM items WHERE adult=1 GROUP BY kind, grp ORDER BY kind, n DESC LIMIT 80", null).use { c ->
+            val out = ArrayList<Triple<Int, String, Int>>(); while (c.moveToNext()) out.add(Triple(c.getInt(0), c.getString(1) ?: "", c.getInt(2))); out }
+    }
+    fun byAdult(kind: Int, grp: String, limit: Int): List<Item> =
+        if (!adultOk || kidsOnly) emptyList() else cur("SELECT $COLS, MIN(ord) o FROM items WHERE adult=1 AND kind=? AND grp=? GROUP BY dk ORDER BY o LIMIT $limit", arrayOf(kind.toString(), grp))
 
     data class Item(val id: String, val kind: Int, val name: String, val grp: String, val logo: String, val url: String, val list: String, val extra: String)
 
