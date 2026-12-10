@@ -105,8 +105,11 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     /** Sección +18: categorías para adultos de tus listas (canales, películas y series) */
     fun adultGroups(): List<Triple<Int, String, Int>> {
         if (!adultOk || kidsOnly) return emptyList()
-        return readableDatabase.rawQuery("SELECT kind, grp, COUNT(DISTINCT dk) n FROM items WHERE adult=1 GROUP BY kind, grp ORDER BY kind, n DESC LIMIT 80", null).use { c ->
-            val out = ArrayList<Triple<Int, String, Int>>(); while (c.moveToNext()) out.add(Triple(c.getInt(0), c.getString(1) ?: "", c.getInt(2))); out }
+        // Películas y series primero, luego canales (antes los canales llenaban la lista y no se veían las películas)
+        val out = ArrayList<Triple<Int, String, Int>>()
+        for (k in listOf(MOVIE, SERIES, LIVE)) readableDatabase.rawQuery("SELECT grp, COUNT(DISTINCT dk) n FROM items WHERE adult=1 AND kind=$k GROUP BY grp ORDER BY n DESC LIMIT 40", null).use { c ->
+            while (c.moveToNext()) out.add(Triple(k, c.getString(0) ?: "", c.getInt(1))) }
+        return out
     }
     fun byAdult(kind: Int, grp: String, limit: Int): List<Item> =
         if (!adultOk || kidsOnly) emptyList() else cur("SELECT $COLS, MIN(ord) o FROM items WHERE adult=1 AND kind=? AND grp=? GROUP BY dk ORDER BY o LIMIT $limit", arrayOf(kind.toString(), grp))
@@ -230,6 +233,13 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     /** Marca una sola vez cada título con sus categorías automáticas (antes cada fila revisaba 100.000 nombres y tardaba). Devuelve cuántos marcó */
     fun ensureGen(): Int {
         val db = writableDatabase
+        // Categorías +18 con la regla actual (se revisa una vez por categoría, no por título)
+        if (meta("adultv") != "2") {
+            val gs = db.rawQuery("SELECT DISTINCT grp FROM items", null).use { c -> val l = ArrayList<String>(); while (c.moveToNext()) l.add(c.getString(0) ?: ""); l }
+            db.beginTransaction()
+            try { gs.forEach { g -> db.execSQL("UPDATE items SET adult=? WHERE grp=?", arrayOf<Any>(if (Rules.adult(g)) 1 else 0, g)) }; db.setTransactionSuccessful() } finally { db.endTransaction() }
+            setMeta("adultv", "2")
+        }
         val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val ver = "2|$y"
         if (meta("genv") != ver) { db.execSQL("UPDATE items SET gen=-1 WHERE kind IN (1,2)"); setMeta("genv", ver) }
@@ -306,7 +316,7 @@ object Rules {
     private val KIDS = Regex("(?i)(\\bkids?\\b|infantil(es)?|\\bniñ[oa]s\\b|niñez|\\bchildren|cartoons?|caricaturas|dibujos|animad[ao]s|animaci[oó]n|\\banimation|\\bfamiliar(es)?\\b|\\bfamily\\b|disney ?(junior|jr|channel)|nick ?jr|nickelodeon|discovery ?kids|baby ?tv|boomerang|tooncast|pbs ?kids|zoomoo)")
     private val KIDS_NAME = Regex("(?i)(disney ?(junior|jr)|cartoon ?network|cartoonito|nick ?jr|nickelodeon|discovery ?kids|baby ?tv|babyfirst|boomerang|tooncast|pbs ?kids|zoomoo|duck ?tv|baby ?shark|peppa|paw patrol|patrulla canina|bluey|cocomelon|plim ?plim|mundo bita|pocoyo|barney|pinkfong|super ?wings|masha)")
     private val NOT_KIDS = Regex("(?i)(terror|horror|miedo|thriller|suspenso|crimen|crime|asesin|narco|mafia|guerra|\\bwar\\b|er[oó]tic|adult|\\+18|18\\+|xxx|gore|zombi|violen|polic[ií]ac|noticias|news|\\barmas?\\b|guns?\\b|docu|documental)")
-    private val ADULT = Regex("(?i)(xxx|\\+18|18\\+|\\badult|porn|erotic|er[oó]tico|hentai|playboy|sexy)")
+    private val ADULT = Regex("(?i)(xxx|\\+ ?18|18 ?\\+|\\badult|porn|er[oó]tic|hentai|playboy|sexy|sensual|para mayores|solo mayores|\\bx-?rated|brazzers|onlyfans)")
     @Volatile var kidsGroups: Set<String> = emptySet()
     fun adult(grp: String) = ADULT.containsMatchIn(grp)
     fun kids(kind: Int, grp: String, name: String): Boolean {
