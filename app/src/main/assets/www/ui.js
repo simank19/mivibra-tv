@@ -2253,7 +2253,11 @@
     var ls = (S.lists || []).filter(function (l) { return MV.listOn(l); }).map(function (l) { return { id: l.id, name: l.name, type: l.type || 'm3u', url: l.url || '', host: l.host || '', user: l.user || '', pass: l.pass || '', epg: l.epg || '', ua: l.ua || '' }; });
     return { lists: ls, tmdb: P.tmdbKey || '', ytKey: P.ytKey || '', streamKeys: P.streamKeys || {}, streamFavs: MV.load('streamFavs', { twitch: [], kick: [] }),
       favs: (function () { try { var f = MV.pdata().favs || {}; return Object.keys(f).map(function (k) { return f[k]; }).filter(function (x) { return x && !x.del && (x.type === 'movie' || x.type === 'series'); }).slice(0, 400).map(function (x) { return { key: x.key, name: x.name || '', type: x.type, year: String(x.year || '') }; }); } catch (e) { return []; } })(),
-      games: (MV.load('roms', []) || []).slice(0, 3000).map(function (r) { var s = romSystem(r); return { path: r.path, name: String(r.name || '').replace(/\.[a-z0-9]{1,5}$/i, ''), sys: s ? s.name : 'Otros', color: s ? s.color : '#6B7280' }; }),
+      games: (MV.load('roms', []) || []).slice(0, 3000).map(function (r) { var s = romSystem(r);
+        var n = ((MV.coverName && MV.coverName(r)) || String(r.name || '').replace(/\.[^.]+$/, '')).replace(/[&*\/:`<>?\\|"]/g, '_');
+        return { path: r.path, name: (MV.romTitle && MV.romTitle(r)) || (MV.cleanRomName && MV.cleanRomName(r.name)) || String(r.name || '').replace(/\.[a-z0-9]{1,5}$/i, ''), sys: s ? s.name : 'Otros', color: s ? s.color : '#6B7280',
+          thumb: s && s.thumbs ? 'https://thumbnails.libretro.com/' + encodeURIComponent(s.thumbs) + '/Named_Boxarts/' + encodeURIComponent(n) + '.png' : '' }; }),
+      recentGames: (MV.load('recentGames', []) || []).slice(0, 20).map(function (r) { return r.path; }),
       pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
       accent: (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim(), base: (getComputedStyle(document.documentElement).getPropertyValue('--base') || '').trim(),
       profiles: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: p.pin || '', avatar: MV.avatarOf ? MV.avatarOf(p.avatar) : (p.avatar || '') }; }) };
@@ -4266,7 +4270,9 @@
     },
     nav: function (a) { stack = []; MV.go(a, null, { replace: true }); },
     // Desde Juegos de la versión de TV: abre ese juego directo en su emulador
-    natRom: function (path) { var r = (MV.load('roms', []) || []).filter(function (x) { return x.path === path; })[0]; if (r) playRom(r); else MV.go('games'); },
+    natRom: function (path) { var r = (MV.load('roms', []) || []).filter(function (x) { return x.path === path; })[0]; if (r) { MV._natBack = Date.now(); playRom(r); } else MV.go('games'); },
+    // Desde la versión de TV: busca juegos en memoria, USB y discos y le pasa la lista nueva
+    natScan: function () { if (ACT.scanRoms) ACT.scanRoms(); var n = 0; (function c() { if (++n > 24) return; setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); c(); }, 5000); })(); },
     /** Botón del perfil arriba: Ajustes, cambiar de perfil y cuenta. */
     profMenu: function () {
       var p = MV.profile() || {}, u = MV.acct && MV.acct.user ? MV.acct.user() : null;
@@ -7133,7 +7139,10 @@
   });
   var acctRedraw = null;
   MV.onStorageChanged = function () { if (view.name === 'games') { MV.toast('Unidad conectada: buscando juegos…'); ACT.scanRoms(); } };
-  MV.onResume = function () { if (view.name === 'games') MV.rerender(); if (view.name === 'home') setTimeout(heroPreview, 500); };
+  MV.onResume = function () {
+    // Juego abierto desde la versión de TV: al salir del juego se vuelve allá (no a esta versión)
+    if (MV._natBack && Date.now() - MV._natBack > 2500 && A && A.backToNative) { MV._natBack = 0; A.backToNative(); return; }
+    if (view.name === 'games') MV.rerender(); if (view.name === 'home') setTimeout(heroPreview, 500); };
   MV.onOpenFile = function (d) {
     fetch(d.path).then(function (r) { return r.text(); }).then(function (txt) {
       if (!/#EXTINF/i.test(txt.slice(0, 20000)) && (MV.parseMacList(txt).length || (MV.parseUrlList(txt) || []).length)) { MV.go('settings'); setTimeout(function () { multiWith(txt); }, 300); return 'multi'; }

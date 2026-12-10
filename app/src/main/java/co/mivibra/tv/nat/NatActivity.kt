@@ -1719,108 +1719,73 @@ private fun PodcastScreen(onBack: () -> Unit) {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun GamesScreen(pid: String, onBack: () -> Unit) {
+    // Modo consola de la versión de TV: tus juegos con su carátula, por consola, jugados recientemente, buscador y la tienda
     val ctx = LocalContext.current
     BackHandler { onBack() }
-    val all = remember { NatMedia.games(ctx) }
+    var ver by remember { mutableIntStateOf(0) }
+    val all = remember(ver) { NatMedia.games(ctx) }
+    val recentPaths = remember(ver) { NatMedia.recent(ctx) }
     var sys by rememberSaveable { mutableStateOf("") }
     var q by rememberSaveable { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    // Mientras se buscan juegos, la lista se vuelve a leer sola
+    LaunchedEffect(scanning) { if (scanning) repeat(24) { kotlinx.coroutines.delay(5000); ver++ }; scanning = false }
     val systems = remember(all) { all.groupBy { it.sys }.map { it.key to it.value.size }.sortedByDescending { it.second } }
     val shown = remember(all, sys, q) { all.filter { (sys.isEmpty() || it.sys == sys) && (q.isBlank() || it.name.contains(q.trim(), true)) } }
+    val recent = remember(all, recentPaths) { recentPaths.mapNotNull { p -> all.firstOrNull { it.path == p } } }
     var tab by rememberSaveable { mutableStateOf(if (all.isEmpty()) "store" else "mine") }
+    val launch: (NatMedia.Game) -> Unit = { g -> openWeb(ctx, "natRom|" + g.path, pid) }
     Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
         SearchHead("Juegos", "Buscar juego…", q, { q = it }, {}, onBack) {
-            Pill("Mis juegos", tab == "mine") { tab = "mine" }
+            Pill("Mis juegos" + (if (all.isNotEmpty()) " · ${all.size}" else ""), tab == "mine") { tab = "mine" }
             Pill("MiVibra Games Store", tab == "store") { tab = "store" }
-            Pill("Modo consola", false) { openWeb(ctx, "nav|games", pid) }
             Pill("Movimiento", false) { openWeb(ctx, "nav|movimiento", pid) }
         }
         if (tab == "store") { GameStore(pid, q); return@Column }
-        if (all.isEmpty()) { Text("Aún no hay juegos. Abre «Modo consola y más» y usa «Buscar juegos» para encontrar tus ROMs en la memoria, USB o discos.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp)); return@Column }
+        Row(Modifier.padding(bottom = 8.dp)) {
+            Pill(if (scanning) "Buscando juegos…" else "⟳ Buscar juegos (memoria, USB, discos)", scanning) { if (!scanning) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natScan&&MV.ACT.natScan()"); scanning = true } }
+            Pill("Emuladores, BIOS y mandos", false) { openWeb(ctx, "nav|games", pid) }
+        }
+        if (all.isEmpty()) { Text("Aún no hay juegos. Conecta una USB o disco con tus ROMs (o cópialas a la memoria) y toca «Buscar juegos». También puedes obtener juegos gratis en MiVibra Games Store.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp)); return@Column }
         LazyRow(contentPadding = PaddingValues(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Pill("Todo · " + all.size, sys.isEmpty()) { sys = "" } }
             items(systems, key = { it.first }) { (s, n) -> Pill("$s · $n", sys == s) { sys = s } }
         }
-        LazyVerticalGrid(GridCells.Adaptive(200.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+        LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(shown, key = { _, g -> g.path }) { _, g ->
-                val c = try { Color(android.graphics.Color.parseColor(g.color)) } catch (_: Exception) { Color(0xFF6B7280) }
-                Surface(onClick = { openWeb(ctx, "natRom|" + g.path, pid) }, modifier = Modifier.height(96.dp),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = c.copy(alpha = 0.35f), focusedContainerColor = c.copy(alpha = 0.6f)),
-                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
-                    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                        Text(g.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(g.sys, color = Color(0xCCFFFFFF), fontSize = 12.sp)
-                    }
-                }
+            if (recent.isNotEmpty() && sys.isEmpty() && q.isBlank()) {
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text("Jugados recientemente", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                items(recent.size, key = { "r" + recent[it].path }) { i -> GameCard(recent[i]) { launch(recent[i]) } }
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text("Todos tus juegos", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp)) }
             }
+            items(shown.size, key = { shown[it].path }) { i -> GameCard(shown[i]) { launch(shown[i]) } }
         }
     }
 }
 
-
-// ---------------- Ajustes de la versión de TV ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit) {
+private fun GameCard(g: NatMedia.Game, onClick: () -> Unit) {
     val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("nat", 0) }
-    BackHandler { onBack() }
-    var key by remember { mutableStateOf(NatTmdb.key(ctx)) }
-    var msg by remember { mutableStateOf("") }
-    var ad by remember { mutableStateOf(prefs.getBoolean("adblock", true)) }
-    val lists = remember { try { val a = JSONArray(prefs.getString("lists", "[]")); (0 until a.length()).map { a.getJSONObject(it).optString("name").ifBlank { "Lista" } } } catch (_: Exception) { emptyList() } }
-    @Composable fun Sec(t: String, body: @Composable () -> Unit) {
-        Column(Modifier.padding(bottom = 14.dp).fillMaxWidth().widthIn(max = 900.dp).background(Color(0x14FFFFFF), RoundedCornerShape(18.dp)).padding(18.dp)) {
-            Text(t, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp)); body()
+    val c = try { Color(android.graphics.Color.parseColor(g.color)) } catch (_: Exception) { Color(0xFF6B7280) }
+    var failed by remember(g.path) { mutableStateOf(false) }
+    Surface(onClick = onClick, modifier = Modifier.width(150.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x2EFFFFFF)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f)) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.linearGradient(listOf(c.copy(alpha = 0.85f), Color(0xFF16181D)))), contentAlignment = Alignment.Center) {
+                if (failed || g.thumb.isBlank()) Text(g.name.take(18), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 3, modifier = Modifier.padding(10.dp))
+                else AsyncImage(ImageRequest.Builder(ctx).data(g.thumb).size(300, 340).build(), g.name, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit, onError = { failed = true })
+            }
+            Column(Modifier.padding(8.dp)) {
+                Text(g.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(g.sys, color = Color(0xFFA39C94), fontSize = 11.sp, maxLines = 1)
+            }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(end = 30.dp, bottom = 60.dp)) {
-        item { Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-            Pill("‹ Volver", false) { onBack() }
-            Text("Ajustes", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp)) } }
-        item { Sec("Tus listas") {
-            Text(if (lists.isEmpty()) "Aún no hay listas. Agrégalas en «Más ajustes»." else lists.joinToString(" · "), color = Color(0xFFC9CED6), fontSize = 15.sp)
-            Row(Modifier.padding(top = 10.dp)) { Pill("⟳ Actualizar listas ahora", false) { onReload(); msg = "Actualizando listas…" }; Pill("Agregar o quitar listas", false) { openWeb(ctx, "nav|settings", pid) } }
-        } }
-        item { Sec("Sinopsis, carátulas y actores (TMDB)") {
-            Text(if (key.isBlank()) "Sin clave: no se ven sinopsis, fondos ni actores." else "Clave configurada ✓", color = if (key.isBlank()) Color(0xFFFFB13D) else Color(0xFF7BE0A0), fontSize = 15.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                BasicTextField(key, { key = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
-                    modifier = Modifier.weight(1f).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
-                    decorationBox = { inner -> if (key.isEmpty()) Text("Clave de TMDB (API Key o token de lectura)", color = Color(0xFF8A8F98), fontSize = 16.sp); inner() })
-                Pill("Guardar", false) {
-                    val k = key.trim(); prefs.edit().putString("tmdb", k).apply(); NatLoader.keyVer.intValue++
-                    // También en la app (se comparte con tu cuenta como siempre)
-                    co.mivibra.tv.MainActivity.runJs("(function(){try{var P=MV.S.prefs;P.tmdbKey=" + JSONObject.quote(k) + ";MV.savePrefs&&MV.savePrefs();}catch(e){}})()")
-                    msg = "Clave guardada"
-                }
-            }
-        } }
-        item { Sec("Navegador") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bloquear anuncios y ventanas emergentes", color = Color(0xFFC9CED6), fontSize = 15.sp, modifier = Modifier.padding(end = 12.dp))
-                Pill(if (ad) "Encendido" else "Apagado", ad) { ad = !ad; prefs.edit().putBoolean("adblock", ad).apply() }
-            }
-        } }
-        item { Sec("Aplicación") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                UpdateButton()
-                Pill("Borrar memoria de pantallas", false) {
-                    try { java.io.File(ctx.filesDir, "snap").deleteRecursively() } catch (_: Exception) {}
-                    Mem.m.clear(); NatLoader.changed(ctx); NatLoader.keyVer.intValue++; msg = "Listo: todo se vuelve a leer"
-                }
-            }
-        } }
-        item { Sec("Más ajustes") {
-            Text("Perfiles, temas, control parental, cuenta, claves de YouTube/Twitch/Kick y demás.", color = Color(0xFFC9CED6), fontSize = 15.sp)
-            Row(Modifier.padding(top = 10.dp)) { Pill("Abrir todos los ajustes", false) { openWeb(ctx, "nav|settings", pid) } }
-        } }
-        if (msg.isNotBlank()) item { Text(msg, color = Color(0xFF7BE0A0), fontSize = 15.sp) }
-    }
 }
-
 
 // ---------------- MiVibra Games Store (todos los juegos son gratis) ----------------
 @OptIn(ExperimentalTvMaterial3Api::class)
