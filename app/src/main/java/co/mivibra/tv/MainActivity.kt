@@ -193,11 +193,12 @@ class MainActivity : ComponentActivity() {
             addDataScheme("file")
         }
         ContextCompat.registerReceiver(this, storageReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
-        handleViewIntent(intent)
+        if (savedInstanceState == null) handleViewIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleViewIntent(intent)
         // Al volver a abrir desde el menú de la TV se cerraba la versión nativa (la app vuelve al inicio de su pila)
         // y aparecía la normal: ahora vuelve a la nativa, igual que al encenderla
@@ -213,6 +214,8 @@ class MainActivity : ComponentActivity() {
         // Desde "Continuar viendo" del inicio de Android TV
         // Desde la versión nativa: abrir una sección de la app (mivibra://go?act=nav&arg=music&pid=…)
         if (uri.scheme == "mivibra" && uri.host == "go") {
+            // Se usa una sola vez: si Android vuelve a crear la pantalla no repite la sección anterior (Juegos abría Música)
+            setIntent(Intent(this, MainActivity::class.java))
             val q = { k: String -> org.json.JSONObject.quote(uri.getQueryParameter(k) ?: "") }
             js("(function w(n){if(window.MV&&MV.natGo){MV.natGo(" + q("act") + "," + q("arg") + "," + q("pid") + ")}else if(n<80)setTimeout(function(){w(n+1)},250)})(0)")
             return

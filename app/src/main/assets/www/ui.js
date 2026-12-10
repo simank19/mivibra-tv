@@ -100,7 +100,7 @@
   }
   MV.go = function (name, arg, opts) {
     // Abierta desde la versión nativa (solo para Música, Lectura, Juegos…): volver al Inicio regresa a la nativa
-    if (name === 'home' && A && A.webLite && A.webLite() && A.backToNative) { A.backToNative(); return; }
+    if (name === 'home' && !MV._natGoing && A && A.webLite && A.webLite() && A.backToNative) { A.backToNative(); return; }
     opts = opts || {};
     if (!opts.replace && view.name !== 'boot' && !(view.name === name && view.arg === arg)) {
       var f = document.activeElement;
@@ -2273,8 +2273,10 @@
     (function w(n) {
       if (!(MV.ACT && S && S.profiles)) { if (n < 60) setTimeout(function () { w(n + 1); }, 300); return; }
       try {
+        // Cambiar de perfil lleva al Inicio, y el Inicio devolvía a la nativa: por eso Juegos «se salía»
+        MV._natGoing = true; clearTimeout(MV._natGoT);
         if (pid && S.pid !== pid && MV.ACT.pickProfile) MV.ACT.pickProfile(pid);
-        setTimeout(function () { var f = MV.ACT[act]; if (f) f(arg || ''); }, 350);
+        setTimeout(function () { var f = MV.ACT[act]; if (f) f(arg || ''); MV._natGoT = setTimeout(function () { MV._natGoing = false; }, 1500); }, 350);
       } catch (e) {}
     })(0);
   };

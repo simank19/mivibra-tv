@@ -196,7 +196,9 @@ private fun NatApp(onClose: () -> Unit) {
                     // Un solo aviso corto (antes cada lista caída ocupaba una línea y tapaba todo)
                     if (errors.isNotEmpty() && loading.isBlank()) Text((if (errors.size == 1) errors[0] else "${errors.size} listas no respondieron") + " · se usa lo último guardado", color = Color(0xFFFFB13D), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val kv = NatLoader.keyVer.intValue
-                    remember(ver, kv) { Mem.m.clear(); 0 }
+                    // Solo se olvida lo leído si cambió de verdad (listas nuevas, clave, perfil); al volver de Música/Juegos sigue ahí
+                    val sig = "${NatLoader.gen}|$kv|${me.id}|$adult"
+                    remember(sig) { if (Mem.sig != sig) { Mem.m.clear(); Mem.sig = sig }; 0 }
                     key(ver, kv) {
                         val ck = coll
                         if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
@@ -258,7 +260,7 @@ private fun Pill(text: String, selected: Boolean, modifier: Modifier = Modifier,
 @Composable
 private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Unit, onExplore: (String) -> Unit) {
     val ctx = LocalContext.current
-    val rows = memo("home:rows", emptyList<Triple<Int, String, String>>()) {
+    val rows0 = memo<List<Triple<Int, String, String>>?>("home:rows", null) {
         run {
             // Orden del Inicio: lo tuyo, estrenos, recién agregado, secciones (anime, doramas…), categorías y canales
             val db = NatDb.get(ctx); val out = ArrayList<Triple<Int, String, String>>()
@@ -280,6 +282,7 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
         }
     }
     val picks = memo("home:hero", emptyList<NatDb.Item>()) { NatHero.picks(ctx) }
+    val rows = rows0 ?: return            // todavía leyendo: nada de «no hay contenido»
     if (rows.isEmpty()) { Empty(); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
         if (picks.isNotEmpty()) item(key = "hero") { Hero(picks, onOpen, onPlay) }
@@ -894,16 +897,16 @@ private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, onAll: (() -> 
 
 
 // ---------------- Memoria de pantallas: al cambiar de pestaña no se vuelve a leer nada ----------------
-object Mem { val m = java.util.concurrent.ConcurrentHashMap<String, Any>() }
+object Mem { val m = java.util.concurrent.ConcurrentHashMap<String, Any>(); @Volatile var sig = "" }
 @Suppress("UNCHECKED_CAST")
 @Composable
-fun <T : Any> memo(key: String, empty: T, load: () -> T): T {
+fun <T> memo(key: String, empty: T, load: () -> T): T {
     var v by remember(key) { mutableStateOf((Mem.m[key] as T?) ?: empty) }
     LaunchedEffect(key) {
         if (!Mem.m.containsKey(key)) {
             val r = withContext(Dispatchers.IO) { load() }
             // lo vacío no se guarda (p. ej. el Top 10 antes de tener la clave de TMDB)
-            if (!(r is Collection<*> && r.isEmpty()) && !(r is String && r.isEmpty())) Mem.m[key] = r
+            if (r != null && !(r is Collection<*> && r.isEmpty()) && !(r is String && r.isEmpty())) Mem.m[key] = r as Any
             v = r
         }
     }

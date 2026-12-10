@@ -17,6 +17,8 @@ object NatLoader {
     /** Listas que manda la app (solo las encendidas). Se guardan para abrir la versión nativa sin la app web. */
     /** Sube cuando llega (o cambia) la clave de TMDB: la pantalla vuelve a pedir sinopsis, fondos y el Top 10 */
     val keyVer = androidx.compose.runtime.mutableIntStateOf(0)
+    /** Sube cada vez que termina una carga de listas: las pantallas vuelven a leer */
+    @Volatile var gen = 0
     fun saveLists(ctx: Context, json: String) {
         // Llega {lists:[…], tmdb:"clave"} (o solo la lista de listas, versión anterior)
         val o = try { if (json.trim().startsWith("{")) JSONObject(json) else null } catch (_: Exception) { null }
@@ -82,6 +84,7 @@ object NatLoader {
         }
         db.setMeta("fmt", FMT)
         try { db.rebuildFts() } catch (_: Exception) {}
+        gen++
         return errs
     }
 
@@ -112,7 +115,7 @@ object NatLoader {
             }
             w.done()
         } catch (e: Exception) { w.fail() }
-        if (last) { db.setMeta("imp:$list", "1"); db.setMeta("ts:$list", System.currentTimeMillis().toString()); try { db.rebuildFts() } catch (_: Exception) {} }
+        if (last) { db.setMeta("imp:$list", "1"); db.setMeta("ts:$list", System.currentTimeMillis().toString()); try { db.rebuildFts() } catch (_: Exception) {}; gen++ }
     }
     /** Enlace que el reproductor sabe abrir: http… o un pedido al portal MAC ("stk:" + datos) */
     private fun playable(o: JSONObject): String? {
