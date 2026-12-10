@@ -1786,6 +1786,9 @@ html .qbtn, html .qprof { background: rgba(255,255,255,.06) !important; border: 
   .detail .info { text-align: center; align-items: center; }
   .detail .info > .badge { align-self: center !important; }
   .detail .facts, .detail .info .btns { justify-content: center; }
+  /* Reparto: ocupa todo el ancho y se desliza (centrado se cortaba a la izquierda y no dejaba deslizar) */
+  .detail #cast, .detail #where { align-self: stretch; width: 100%; min-width: 0; max-width: 100%; text-align: left; }
+  .detail .castrow { justify-content: flex-start; max-width: 100%; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
 }
 
 /* Barra: accesos solo con ícono */
