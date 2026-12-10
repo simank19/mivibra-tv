@@ -2048,7 +2048,9 @@ private fun EmuSettings(pid: String, onBack: () -> Unit) {
         item { Row(Modifier.padding(bottom = 10.dp)) { Pill("‹ Volver a mis juegos", false) { onBack() } } }
         item { Sec("Mandos") {
             Text(if (pads.isEmpty()) "No hay mandos físicos conectados. Conecta uno por Bluetooth o USB, o usa tu celular como mando." else "Conectados: " + pads.joinToString(", "), color = Color(0xFFC9CED6), fontSize = 15.sp)
-            Row(Modifier.padding(top = 10.dp)) { Pill("⟳ Revisar de nuevo", false) { tick++ }; Pill("Usar el celular como mando", false) { openWeb(ctx, "remoteQR", pid) } }
+            Row(Modifier.padding(top = 10.dp)) { Pill("⟳ Revisar de nuevo", false) { tick++ } }
+            Text("Celular como mando: mismo Wi-Fi, escanea el código y elige «Mando de juego». Cada celular es un jugador.", color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+            QrPanel("")
         } }
         item { Sec("BIOS") {
             Text("Algunas consolas (PlayStation, Neo Geo, Sega CD…) necesitan sus archivos BIOS. Cópialos a la memoria o a una USB y toca importar.", color = Color(0xFFC9CED6), fontSize = 15.sp)
@@ -2070,9 +2072,68 @@ private fun EmuSettings(pid: String, onBack: () -> Unit) {
                 Pill("App PPSSPP", psp == "ppsspp") { psp = "ppsspp"; co.mivibra.tv.MainActivity.runJs("MV.ACT.natPsp('ppsspp')") }
             }
         } }
-        item { Sec("Más") {
-            Text("Carpetas donde buscar juegos, recibir juegos desde el celular y descargar desde un enlace.", color = Color(0xFFC9CED6), fontSize = 15.sp)
-            Row(Modifier.padding(top = 10.dp)) { Pill("Abrir opciones avanzadas", false) { openWeb(ctx, "nav|games", pid) } }
+        item { Sec("Carpetas y unidades donde buscar juegos") { RootsPanel(pid) } }
+        item { Sec("Enviar juegos desde el celular") {
+            Text("Con el celular en el mismo Wi-Fi, escanea el código, elige tus ROMs (o BIOS) y toca «Enviar a la TV». Aparecen solas en Juegos.", color = Color(0xFFC9CED6), fontSize = 14.sp)
+            QrPanel("roms")
         } }
+        item { Sec("Descargar un juego desde un enlace") { DlPanel() } }
+    }
+}
+
+
+/** Respuestas de la app (código QR, carpetas…) */
+object NatBus { val data = androidx.compose.runtime.mutableStateMapOf<String, String>() }
+
+@Composable
+private fun QrPanel(kind: String) {
+    val ctx = LocalContext.current
+    val key = "qr:" + kind.ifBlank { "pad" }
+    LaunchedEffect(kind) { NatBus.data.remove(key); co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natQr&&MV.ACT.natQr(" + JSONObject.quote(kind) + ")") }
+    val raw = NatBus.data[key]
+    val o = remember(raw) { try { JSONObject(raw ?: "{}") } catch (_: Exception) { JSONObject() } }
+    val loader = remember { coil.ImageLoader.Builder(ctx).components { add(coil.decode.SvgDecoder.Factory()) }.build() }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+        val svg = o.optString("svg")
+        if (raw == null) Text("Preparando el código…", color = Color(0xFFB8BCC4), fontSize = 14.sp)
+        else if (svg.isNotBlank()) Box(Modifier.size(180.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp)) {
+            AsyncImage(ImageRequest.Builder(ctx).data(svg.toByteArray()).decoderFactory(coil.decode.SvgDecoder.Factory()).build(), "Código QR", Modifier.fillMaxSize(), imageLoader = loader)
+        }
+        Column(Modifier.padding(start = 18.dp)) {
+            if (o.optString("msg").isNotBlank()) Text(o.optString("msg"), color = Color(0xFFFFB13D), fontSize = 15.sp)
+            if (o.optString("url").isNotBlank()) { Text("O abre en el navegador del celular:", color = Color(0xFFC9CED6), fontSize = 14.sp); Text(o.optString("url"), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black) }
+            if (o.optString("key").isNotBlank()) Text("Clave: " + o.optString("key") + "  (ya va dentro del código)", color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun RootsPanel(pid: String) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natRoots&&MV.ACT.natRoots()") }
+    val o = remember(NatBus.data["roots"]) { try { JSONObject(NatBus.data["roots"] ?: "{}") } catch (_: Exception) { JSONObject() } }
+    val roots = o.optJSONArray("roots") ?: JSONArray(); val sel = o.optJSONArray("sel")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+    Text(if (sel.isEmpty()) "Ahora se busca en todas las unidades con permiso. Marca solo las que quieras." else "Marcadas: " + sel.size, color = Color(0xFFC9CED6), fontSize = 14.sp)
+    for (i in 0 until roots.length()) { val r = roots.optJSONObject(i) ?: continue; val p = r.optString("path")
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            Pill(if (p in sel) "✓ " + r.optString("name") else r.optString("name"), p in sel) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natRootToggle(" + JSONObject.quote(p) + ")") }
+            Text(p + (if (r.optBoolean("readable")) "" else " · sin permiso"), color = Color(0xFF8A8F98), fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+    Row(Modifier.padding(top = 10.dp)) { Pill("Elegir otra carpeta…", false) { openWeb(ctx, "pickRomFolder", pid) } }
+}
+
+@Composable
+private fun DlPanel() {
+    var url by remember { mutableStateOf("") }; var name by remember { mutableStateOf("") }; var unzip by remember { mutableStateOf(true) }
+    Text("Pega el enlace directo de un juego que te pertenezca o que sea libre (homebrew, dominio público, tus copias de seguridad).", color = Color(0xFFC9CED6), fontSize = 14.sp)
+    @Composable fun Field(v: String, on: (String) -> Unit, hint: String) = BasicTextField(v, on, singleLine = true, cursorBrush = SolidColor(ACCENT),
+        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+        modifier = Modifier.padding(top = 8.dp).fillMaxWidth().background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+        decorationBox = { inner -> if (v.isEmpty()) Text(hint, color = Color(0xFF8A8F98), fontSize = 16.sp); inner() })
+    Field(url, { url = it }, "https://…/juego.zip"); Field(name, { name = it }, "Nombre del archivo (opcional)")
+    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Pill(if (unzip) "✓ Descomprimir si es .zip" else "No descomprimir (arcade)", unzip) { unzip = !unzip }
+        Pill("⬇ Descargar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natDl(" + JSONObject.quote(JSONObject().put("url", url.trim()).put("name", name.trim()).put("unzip", unzip).toString()) + ")") }
     }
 }

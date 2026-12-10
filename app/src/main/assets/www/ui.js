@@ -4290,6 +4290,21 @@
       var n = 0; (function chk() { if (++n > 10) return; setTimeout(function () { if (MV.modalOpen && MV.modalOpen() && A && A.natShowWeb) A.natShowWeb(); else chk(); }, 600); })();
     },
     natBios: function () { ACT.importBios(); },
+    // Código QR para el celular (mando o enviar juegos), carpetas de juegos y descargar desde enlace, pedidos por la versión de TV
+    natQr: function (kind) {
+      var out = { msg: '' };
+      try {
+        var r = JSON.parse(A.remoteStart()), link = '';
+        if ((!r.ok || !r.url) && !kind && MV.cloudRemote && MV.cloudRemote.ok()) { MV.cloudRemote.start(); link = MV.cloudRemote.link(); out.url = 'por internet'; }
+        else if (r.ok && r.url) { link = MV.remoteLink(r, kind || ''); out.url = (r.url + (kind || '')).replace(/^http:\/\//, '').replace(/\/$/, ''); out.key = r.key || ''; }
+        else out.msg = 'Conecta este equipo a una red Wi-Fi para usar el celular.';
+        if (link) { var q = window.qrcode(0, 'M'); q.addData(link); q.make(); out.svg = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
+      } catch (e) { out.msg = e.message || 'No se pudo preparar el código'; }
+      if (A.natReply) A.natReply('qr:' + (kind || 'pad'), JSON.stringify(out));
+    },
+    natRoots: function () { if (A.natReply) A.natReply('roots', JSON.stringify({ roots: JSON.parse(A.storageRoots()), sel: P.romRoots })); },
+    natRootToggle: function (p) { var i = P.romRoots.indexOf(p); if (i >= 0) P.romRoots.splice(i, 1); else P.romRoots.push(p); MV.savePrefs(); ACT.natRoots(); },
+    natDl: function (j) { try { var o = JSON.parse(j); if (!/^https?:\/\//i.test(o.url)) { MV.toast('El enlace debe empezar con http:// o https://'); return; } downloadGame(o.url, o.name || '', o.unzip !== false); } catch (e) {} },
     natEngine: function (a) { var i = a.indexOf(':'); MV.setGameEngine(a.slice(0, i), a.slice(i + 1)); if (MV.natSyncNow) MV.natSyncNow(); },
     natPsp: function (e) { MV.setPspEngine(e); if (MV.natSyncNow) MV.natSyncNow(); },
     natRom: function (path) { var r = (MV.load('roms', []) || []).filter(function (x) { return x.path === path; })[0]; if (r) { MV._natBack = Date.now(); playRom(r); } else MV.go('games'); },
