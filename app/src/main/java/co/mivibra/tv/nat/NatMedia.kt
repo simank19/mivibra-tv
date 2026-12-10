@@ -80,8 +80,13 @@ object NatMedia {
     }
 
     // ---- Juegos: los que la app encontró en tus memorias y discos ----
-    data class Game(val path: String, val name: String, val sys: String, val color: String, val thumb: String = "")
+    data class Game(val path: String, val name: String, val sys: String, val color: String, val thumb: String = "", val nat: JSONObject? = null)
     fun games(ctx: Context): List<Game> = try { val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("games", "[]"))
-        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Game(it.optString("path"), it.optString("name"), it.optString("sys"), it.optString("color"), it.optString("thumb")) } } catch (_: Exception) { emptyList() }
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Game(it.optString("path"), it.optString("name"), it.optString("sys"), it.optString("color"), it.optString("thumb"), it.optJSONObject("nat")) } } catch (_: Exception) { emptyList() }
+    /** Jugado: va primero en «Jugados recientemente» */
+    fun played(ctx: Context, path: String) {
+        val l = listOf(path) + recent(ctx).filter { it != path }
+        ctx.getSharedPreferences("nat", 0).edit().putString("recentGames", JSONArray(l.take(20)).toString()).apply()
+    }
     fun recent(ctx: Context): List<String> = try { val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("recentGames", "[]")); (0 until a.length()).map { a.optString(it) } } catch (_: Exception) { emptyList() }
 }

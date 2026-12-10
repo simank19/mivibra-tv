@@ -2256,7 +2256,9 @@
       games: (MV.load('roms', []) || []).slice(0, 3000).map(function (r) { var s = romSystem(r);
         var n = ((MV.coverName && MV.coverName(r)) || String(r.name || '').replace(/\.[^.]+$/, '')).replace(/[&*\/:`<>?\\|"]/g, '_');
         return { path: r.path, name: (MV.romTitle && MV.romTitle(r)) || (MV.cleanRomName && MV.cleanRomName(r.name)) || String(r.name || '').replace(/\.[a-z0-9]{1,5}$/i, ''), sys: s ? s.name : 'Otros', color: s ? s.color : '#6B7280',
-          thumb: s && s.thumbs ? 'https://thumbnails.libretro.com/' + encodeURIComponent(s.thumbs) + '/Named_Boxarts/' + encodeURIComponent(n) + '.png' : '' }; }),
+          thumb: s && s.thumbs ? 'https://thumbnails.libretro.com/' + encodeURIComponent(s.thumbs) + '/Named_Boxarts/' + encodeURIComponent(n) + '.png' : '',
+          // Lo que la versión de TV necesita para abrirlo sola (los casos especiales siguen pasando por aquí)
+          nat: natGameSimple(r, s) ? { core: s.core, src: s.src || '', sys: s.id, exts: s.exts, shader: P.shader || 'default' } : undefined }; }),
       recentGames: (MV.load('recentGames', []) || []).slice(0, 20).map(function (r) { return r.path; }),
       pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
       accent: (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim(), base: (getComputedStyle(document.documentElement).getPropertyValue('--base') || '').trim(),
@@ -2267,6 +2269,15 @@
     if (!A || !A.natImport) return;
     var NATIVE_T = { m3u: 1, url: 1, file: 1, xtream: 1, stremio: 1, '': 1 };   // los addons de Stremio los lee la versión de TV directo
     ls.filter(function (l) { return !NATIVE_T[l.type]; }).forEach(function (l) { natImportItems(l, (S.items || []).filter(function (i) { return i.list === l.id; })); });
+  }
+  function natGameSimple(r, s) {
+    try {
+      if (!s || s.extern || s.geolith || s.port || /^(gdrive|content):/.test(r.path || '') || /^(tar|gz)$/i.test(r.ext || '')) return false;
+      if (s.id === 'neogeo' || s.id === 'arcade') return false;
+      if (s.id === 'psp' && MV.pspEngine && MV.pspEngine() === 'ppsspp') return false;
+      if (gameEngine(s) === 'retroarch') return false;
+      return !!s.core;
+    } catch (e) { return false; }
   }
   function natImportItems(l, items) {
       var its = (items || []).filter(function (i) { return i.type !== 'book'; }).map(function (i, n) {

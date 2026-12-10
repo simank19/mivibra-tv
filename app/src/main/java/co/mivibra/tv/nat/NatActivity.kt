@@ -1738,7 +1738,40 @@ private fun GamesScreen(pid: String, onBack: () -> Unit) {
     val shown = remember(all, sys, q) { all.filter { (sys.isEmpty() || it.sys == sys) && (q.isBlank() || it.name.contains(q.trim(), true)) } }
     val recent = remember(all, recentPaths) { recentPaths.mapNotNull { p -> all.firstOrNull { it.path == p } } }
     var tab by rememberSaveable { mutableStateOf(if (all.isEmpty()) "store" else "mine") }
-    val launch: (NatMedia.Game) -> Unit = { g -> openWeb(ctx, "natRom|" + g.path, pid) }
+    var prep by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    // Se abre aquí mismo: descarga el emulador si falta (solo la primera vez), descomprime si hace falta y arranca el juego
+    val launch: (NatMedia.Game) -> Unit = launch@{ g ->
+        val n = g.nat
+        if (n == null) { openWeb(ctx, "natRom|" + g.path, pid); return@launch }   // casos especiales (arcade, Neo Geo, RetroArch, PPSSPP, Drive)
+        if (prep.isNotEmpty()) return@launch
+        prep = "Preparando ${g.name}…"
+        scope.launch {
+            val err = withContext(Dispatchers.IO) {
+                try {
+                    val core = n.optString("core")
+                    if (!co.mivibra.tv.Cores.installed(ctx, core)) co.mivibra.tv.Cores.download(ctx, core, n.optString("src")) { p -> prep = "Descargando el emulador de ${g.sys}… " + (if (p >= 0) "$p%" else "") }
+                    var path = g.path
+                    val ext = path.substringAfterLast('.', "").lowercase()
+                    if (ext == "zip" || ext == "7z" || ext == "rar") {
+                        val ex = n.optJSONArray("exts")?.let { a -> (0 until a.length()).map { a.optString(it).lowercase() } }.orEmpty()
+                        path = co.mivibra.tv.Storage.unzipRom(ctx, co.mivibra.tv.Storage.toLocalFile(ctx, path).absolutePath, ex, onPct = { p -> prep = "Descomprimiendo… $p%" })
+                    }
+                    val rom = co.mivibra.tv.Storage.toLocalFile(ctx, path)
+                    if (!rom.exists()) throw Exception("No se encuentra el juego (¿desconectaste la USB?)")
+                    withContext(Dispatchers.Main) {
+                        ctx.startActivity(Intent(ctx, co.mivibra.tv.GameActivity::class.java)
+                            .putExtra("core", co.mivibra.tv.Cores.file(ctx, core).absolutePath).putExtra("rom", rom.absolutePath)
+                            .putExtra("title", g.name).putExtra("shader", n.optString("shader", "default")).putExtra("sys", n.optString("sys")))
+                    }
+                    NatMedia.played(ctx, g.path); null
+                } catch (e: OutOfMemoryError) { "El TV no tiene memoria suficiente para abrir este comprimido. Envíalo en .zip o sin comprimir." }
+                catch (e: Exception) { e.message ?: "No se pudo abrir el juego" }
+            }
+            prep = ""
+            if (err != null) android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show() else ver++
+        }
+    }
     Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
         SearchHead("Juegos", "Buscar juego…", q, { q = it }, {}, onBack) {
             Pill("Mis juegos" + (if (all.isNotEmpty()) " · ${all.size}" else ""), tab == "mine") { tab = "mine" }
@@ -1750,6 +1783,7 @@ private fun GamesScreen(pid: String, onBack: () -> Unit) {
             Pill(if (scanning) "Buscando juegos…" else "⟳ Buscar juegos (memoria, USB, discos)", scanning) { if (!scanning) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natScan&&MV.ACT.natScan()"); scanning = true } }
             Pill("Emuladores, BIOS y mandos", false) { openWeb(ctx, "nav|games", pid) }
         }
+        if (prep.isNotEmpty()) Text(prep, color = ACCENT, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         if (all.isEmpty()) { Text("Aún no hay juegos. Conecta una USB o disco con tus ROMs (o cópialas a la memoria) y toca «Buscar juegos». También puedes obtener juegos gratis en MiVibra Games Store.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp)); return@Column }
         LazyRow(contentPadding = PaddingValues(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Pill("Todo · " + all.size, sys.isEmpty()) { sys = "" } }
