@@ -180,7 +180,7 @@ fun RoundIc(ic: ImageVector, on: Boolean = false, onClick: () -> Unit) {
 // ---------------- Destacado del Inicio (como la app: fondo, logo, puntuación, sinopsis, Reproducir, + e i) ----------------
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun Hero(picks: List<NatDb.Item>, onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Unit) {
+fun Hero(picks: List<NatDb.Item>, onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Unit, onFocus: () -> Unit = {}) {
     if (picks.isEmpty()) return
     val ctx = LocalContext.current
     var i by remember { mutableIntStateOf(0) }
@@ -191,7 +191,7 @@ fun Hero(picks: List<NatDb.Item>, onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.I
     LaunchedEffect(it.id) { info = withContext(Dispatchers.IO) { NatTmdb.info(ctx, it) } }
     val inf = info
     Box(Modifier.padding(end = 30.dp, top = 6.dp).fillMaxWidth().height(330.dp).clip(RoundedCornerShape(26.dp))
-        .background(Color(0xFF121317)).border(1.dp, NatTheme.line, RoundedCornerShape(26.dp)).onFocusChanged { f -> hold = f.hasFocus }) {
+        .background(Color(0xFF121317)).border(1.dp, NatTheme.line, RoundedCornerShape(26.dp)).onFocusChanged { f -> hold = f.hasFocus; if (f.hasFocus) onFocus() }) {
         if (inf != null && inf.backdrop.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(inf.backdrop).size(1280, 720).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .6f)
         // Sin fondo de TMDB: degradado de color propio de cada título (como la app)
         else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(((it.name.hashCode() and 0x7fffffff) % 360).toFloat(), .65f, .62f), Color(0xFF121317)))))

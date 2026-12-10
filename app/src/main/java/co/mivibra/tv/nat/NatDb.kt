@@ -234,11 +234,21 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     fun ensureGen(): Int {
         val db = writableDatabase
         // Categorías +18 con la regla actual (se revisa una vez por categoría, no por título)
+        // K-drama y novelas turcas con la regla nueva (una vez por categoría)
+        var extra = 0
+        if (meta("tagv") != "2") {
+            extra = 1
+            val gs = db.rawQuery("SELECT DISTINCT grp FROM items WHERE kind IN (1,2)", null).use { c -> val l = ArrayList<String>(); while (c.moveToNext()) l.add(c.getString(0) ?: ""); l }
+            db.beginTransaction()
+            try { gs.forEach { g -> val t = Cls.tags(NatDb.SERIES, g, "") and (Cls.DORAMA or Cls.NOVELA)
+                db.execSQL("UPDATE items SET tags=((tags | 6) - 6) | ? WHERE grp=? AND kind IN (1,2)", arrayOf<Any>(t, g)) }; db.setTransactionSuccessful() } finally { db.endTransaction() }
+            setMeta("tagv", "2")
+        }
         if (meta("adultv") != "2") {
             val gs = db.rawQuery("SELECT DISTINCT grp FROM items", null).use { c -> val l = ArrayList<String>(); while (c.moveToNext()) l.add(c.getString(0) ?: ""); l }
             db.beginTransaction()
             try { gs.forEach { g -> db.execSQL("UPDATE items SET adult=? WHERE grp=?", arrayOf<Any>(if (Rules.adult(g)) 1 else 0, g)) }; db.setTransactionSuccessful() } finally { db.endTransaction() }
-            setMeta("adultv", "2")
+            setMeta("adultv", "2"); extra = 1
         }
         val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val ver = "2|$y"
@@ -254,7 +264,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
             total += n; if (n == 0) break
         }
         db.execSQL("UPDATE items SET gen=0 WHERE gen IS NULL OR gen=-1")
-        return total
+        return total + extra
     }
     fun byTagGroup(tag: Int, grp: String, limit: Int) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0 AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit", arrayOf(grp))
     fun platforms(): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT plat, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND plat<>''$F GROUP BY plat ORDER BY n DESC", null).use { c ->
@@ -355,15 +365,16 @@ object Cls {
     /** Clave para juntar repetidos: título limpio + año */
     fun dk(name: String): String { val (t, y) = NatTmdb.clean(name); return norm(t) + "|" + y }
     private val ANI = Regex("(?i)\\b(anime|animes|crunchyroll|shonen|shounen|isekai|manga)\\b")
-    private val NOV = Regex("(?i)(novela|telenovela|culebr)")
-    private val DOR = Regex("(?i)(dorama|k-?drama|c-?drama|j-?drama|asian|asi[aá]tic|coreana|turca|turkish)")
+    private val NOV = Regex("(?i)(novela|telenovela|culebr|turca|turkish)")
+    // K-drama: solo series asiáticas (Corea, China, Japón, Taiwán, Tailandia); las turcas van a Novelas
+    val DOR = Regex("(?i)(dorama|k-?drama|c-?drama|j-?drama|t-?drama|thai-?drama|asi[aá]tic|asian ?drama|corean|korean|\\bk-?(series|show)|china|chinese|japon|japanese|taiw[aá]n|tailand|thai\\b)")
     private val DOC = Regex("(?i)(documental|documentar|docu|national geographic|nat geo|discovery|history)")
     fun tags(kind: Int, grp: String, name: String): Int {
         if (kind == NatDb.LIVE) return 0
         var t = 0
         if (ANI.containsMatchIn(grp)) t = t or ANIME
         if (NOV.containsMatchIn(grp)) t = t or NOVELA
-        if (DOR.containsMatchIn(grp)) t = t or DORAMA
+        if (DOR.containsMatchIn(grp) && !ANI.containsMatchIn(grp)) t = t or DORAMA
         if (DOC.containsMatchIn(grp)) t = t or DOCU
         if (Rules.kids(kind, grp, name)) t = t or KIDS
         return t

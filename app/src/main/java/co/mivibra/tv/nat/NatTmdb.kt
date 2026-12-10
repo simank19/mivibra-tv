@@ -29,6 +29,21 @@ object NatTmdb {
     }
 
     /** Actores y actrices (los 12 principales). Se guarda: se pide una sola vez */
+    /** Tráiler oficial en YouTube (id del video), o vacío */
+    fun trailer(ctx: Context, info: Info): String {
+        val k = key(ctx); if (k.isBlank() || info.id == 0) return ""
+        val db = NatDb.get(ctx); val ck = "trailer:" + (if (info.tv) "tv" else "mv") + info.id
+        db.meta(ck)?.let { return it }
+        val path = (if (info.tv) "/tv/" else "/movie/") + info.id + "/videos"
+        var id = ""
+        for (lang in listOf("es-MX", "es-ES", "en-US")) {
+            val a = try { get(k, path, "", lang).optJSONArray("results") } catch (_: Exception) { null } ?: continue
+            val v = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("site") == "YouTube" }.sortedBy { if (it.optString("type") == "Trailer") 0 else 1 }.firstOrNull()
+            if (v != null) { id = v.optString("key"); break }
+        }
+        db.setMeta(ck, id); return id
+    }
+
     fun cast(ctx: Context, info: Info): List<Person> {
         val k = key(ctx); if (k.isBlank() || info.id == 0) return emptyList()
         val db = NatDb.get(ctx); val ck = "cast:" + (if (info.tv) "tv" else "mv") + info.id
@@ -43,14 +58,14 @@ object NatTmdb {
     }
     private const val IMG = "https://image.tmdb.org/t/p/"
     /** Capítulos de una temporada en TMDB: número → (nombre, sinopsis, imagen). Se guarda: se pide una sola vez */
-    data class EpInfo(val name: String, val overview: String, val still: String)
+    data class EpInfo(val name: String, val overview: String, val still: String, val runtime: Int = 0)
     fun season(ctx: Context, info: Info, n: Int): Map<Int, EpInfo> {
         val k = key(ctx); if (k.isBlank() || info.id == 0 || !info.tv) return emptyMap()
         val db = NatDb.get(ctx); val ck = "season:${info.id}:$n"
         val raw = db.meta(ck) ?: try { (get(k, "/tv/${info.id}/season/$n", "").optJSONArray("episodes") ?: org.json.JSONArray()).toString().also { db.setMeta(ck, it) } } catch (_: Exception) { return emptyMap() }
         val a = try { org.json.JSONArray(raw) } catch (_: Exception) { return emptyMap() }
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associate {
-            it.optInt("episode_number") to EpInfo(it.optString("name"), it.optString("overview"), it.optString("still_path").takeIf { p -> p.isNotBlank() && p != "null" }?.let { p -> IMG + "w300" + p }.orEmpty())
+            it.optInt("episode_number") to EpInfo(it.optString("name"), it.optString("overview"), it.optString("still_path").takeIf { p -> p.isNotBlank() && p != "null" }?.let { p -> IMG + "w300" + p }.orEmpty(), it.optInt("runtime"))
         }
     }
     private val GEN = mapOf(28 to "Acción", 12 to "Aventura", 16 to "Animación", 35 to "Comedia", 80 to "Crimen", 99 to "Documental", 18 to "Drama",
@@ -65,6 +80,7 @@ object NatTmdb {
         val t = name.replace(Regex("\\[[^]]*]|\\([^)]*\\)"), " ")
             .replace(Regex("(?i)\\b(4k|uhd|fhd|hd|sd|1080p|720p|2160p|latino|castellano|español|sub(titulado)?|dual|vose?|cam|ts)\\b"), " ")
             .replace(Regex("^[A-Z]{2,3}\\s*[:|-]\\s*"), "")
+            .replace(Regex("(?i)\\b(s\\d{1,2}(\\s?e\\d{1,3})?|temporada\\s*\\d+|season\\s*\\d+|completa|miniserie)\\b"), " ")
             .replace(Regex("\\s{2,}"), " ").trim(' ', '-', '|', ':', '.')
         return (t.ifBlank { name }) to y
     }
@@ -74,7 +90,8 @@ object NatTmdb {
         val db = NatDb.get(ctx)
         db.meta("tm:" + it.id)?.let { c ->
             // "no encontrado" se vuelve a buscar al día siguiente (antes quedaba sin ficha para siempre)
-            if (c.startsWith("-")) { if (System.currentTimeMillis() - (c.drop(1).toLongOrNull() ?: 0L) < 86400_000L) return null } else return parse(JSONObject(c), it.kind)
+            if (c.startsWith("-")) { if (System.currentTimeMillis() - (c.drop(1).toLongOrNull() ?: 0L) < 86400_000L) return null }
+            else { val o = JSONObject(c); if (fillOverview(k, o, it.kind)) db.setMeta("tm:" + it.id, o.toString()); return parse(o, it.kind) }
         }
         return try {
             val (t, y) = clean(it.name)
@@ -88,14 +105,26 @@ object NatTmdb {
                 val r = get(k, "/search/multi", q).optJSONArray("results")
                 if (r != null) for (i in 0 until r.length()) { val o = r.optJSONObject(i) ?: continue; if (o.optString("media_type") == (if (tv) "tv" else "movie")) { hit = o; break } }
             }
+            hit?.let { h -> fillOverview(k, h, it.kind) }
             db.setMeta("tm:" + it.id, hit?.toString() ?: ("-" + System.currentTimeMillis()))
             hit?.let { h -> parse(h, it.kind) }
         } catch (_: Exception) { null }
     }
 
-    private fun get(key: String, path: String, params: String): JSONObject {
+    /** Sin sinopsis en español latino (pasa mucho con series y anime): se busca en español de España y si no en inglés. true si cambió */
+    private fun fillOverview(k: String, o: JSONObject, kind: Int): Boolean {
+        if (o.optString("overview").isNotBlank() || o.has("_ov")) return false
+        val path = (if (kind == NatDb.SERIES) "/tv/" else "/movie/") + o.optInt("id")
+        for (lang in listOf("es-ES", "en-US")) {
+            val ov = try { get(k, path, "", lang).optString("overview") } catch (_: Exception) { "" }
+            if (ov.isNotBlank()) { o.put("overview", ov); break }
+        }
+        o.put("_ov", 1); return true
+    }
+
+    private fun get(key: String, path: String, params: String, lang: String = "es-MX"): JSONObject {
         val bearer = key.startsWith("eyJ")
-        val url = "https://api.themoviedb.org/3$path?language=es-MX$params" + (if (bearer) "" else "&api_key=" + java.net.URLEncoder.encode(key, "UTF-8"))
+        val url = "https://api.themoviedb.org/3$path?language=$lang$params" + (if (bearer) "" else "&api_key=" + java.net.URLEncoder.encode(key, "UTF-8"))
         val c = Net.open(url, if (bearer) mapOf("Authorization" to "Bearer $key", "Accept" to "application/json") else emptyMap(), 15000)
         try { return JSONObject(Net.body(c).bufferedReader().readText()) } finally { c.disconnect() }
     }

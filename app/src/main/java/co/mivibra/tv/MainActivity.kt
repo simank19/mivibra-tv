@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private var inst: java.lang.ref.WeakReference<MainActivity>? = null
         /** La versión nativa pide a la app que le vuelva a mandar listas, perfiles y la clave de TMDB */
+        fun runJs(code: String) { inst?.get()?.js(code) }
         fun syncNative() { inst?.get()?.js("window.MV&&MV.natSyncNow&&MV.natSyncNow()") }
     }
     lateinit var web: WebView
