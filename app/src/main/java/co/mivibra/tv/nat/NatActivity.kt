@@ -544,6 +544,7 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit, onOpen: (NatDb.Item
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun SeriesScreen(s: NatDb.Item, onClose: () -> Unit) {
+    // Como en la app: fondo, póster, título, datos, sinopsis completa, calificar, Mi lista, reparto y los capítulos con su nombre, imagen y resumen
     val ctx = LocalContext.current
     var eps by remember(s.id) { mutableStateOf<List<NatDb.Ep>?>(null) }
     var err by remember(s.id) { mutableStateOf("") }
@@ -554,45 +555,71 @@ private fun SeriesScreen(s: NatDb.Item, onClose: () -> Unit) {
     }
     val first = remember { FocusRequester() }
     val info = useInfo(s)
+    var epInfo by remember(s.id, season) { mutableStateOf<Map<Int, NatTmdb.EpInfo>>(emptyMap()) }
+    LaunchedEffect(info?.id, season) { val i = info ?: return@LaunchedEffect; if (season >= 0) epInfo = withContext(Dispatchers.IO) { NatTmdb.season(ctx, i, season) } }
+    var tick by remember { mutableIntStateOf(0) }
+    val prog = remember(s.id, tick) { NatDb.get(ctx).progressOf(s.id) }
+    BackHandler { onClose() }
     Box(Modifier.fillMaxSize()) {
         Backdrop(info)
-        Row(Modifier.fillMaxSize().padding(40.dp)) {
-            Column(Modifier.width(260.dp)) {
-                val poster = info?.poster?.ifBlank { null } ?: s.logo
-                if (poster.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(poster).size(330, 495).build(), s.name, Modifier.size(180.dp, 270.dp), contentScale = ContentScale.Crop)
-                Text(info?.title?.ifBlank { null } ?: s.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-                Facts(info?.let { i -> i.copy(overview = i.overview.take(260)) }, "")
-                Spacer(Modifier.height(10.dp))
-                Row { FavPill(s); RatePill(s) }
-                Pill("Volver", false) { onClose() }
-                info?.let { CastRow(it) }
-            }
-            Column(Modifier.fillMaxSize().padding(start = 30.dp)) {
-                val list = eps
-                when {
-                    list == null -> Text("Cargando capítulos…", color = Color(0xFFB8BCC4))
-                    list.isEmpty() -> Text(err.ifBlank { "Esta serie no tiene capítulos" }, color = Color(0xFFFFB13D))
-                    else -> {
-                        val seasons = list.map { it.season }.distinct()
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(seasons) { n -> Pill("Temporada $n", n == season) { season = n } } }
+        val list = eps
+        val shown = list.orEmpty().filter { it.season == season }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 30.dp, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "head") {
+                Row {
+                    val poster = info?.poster?.ifBlank { null } ?: s.logo
+                    if (poster.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(poster).size(330, 495).build(), s.name, Modifier.size(170.dp, 255.dp), contentScale = ContentScale.Crop)
+                    Column(Modifier.padding(start = 24.dp).weight(1f)) {
+                        Text(info?.title?.ifBlank { null } ?: s.name, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                        Facts(info, "Serie")
                         Spacer(Modifier.height(12.dp))
-                        val shown = list.filter { it.season == season }
-                        LaunchedEffect(season) { try { first.requestFocus() } catch (_: Exception) {} }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                            itemsIndexed(shown) { i, e ->
-                                Surface(onClick = { play(ctx, shown.map { Triple(it.url, s.name, "T${it.season} · E${it.ep} " + it.name) }, i, false, s) },
-                                    modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                                    colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1A1C21), contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black),
-                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f)) {
-                                    Text("${e.ep}. " + e.name.ifBlank { "Capítulo ${e.ep}" }, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(14.dp))
-                                }
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val p = prog
+                            val firstEp = shown.firstOrNull() ?: list?.firstOrNull()
+                            if (p != null) Pill("▶ Continuar · " + p.playTitle.take(28), true) { resume(ctx, s); tick++ }
+                            else if (firstEp != null) Pill("▶ Ver T${firstEp.season} · E${firstEp.ep}", true) { val l = list.orEmpty().filter { it.season == firstEp.season }; play(ctx, l.map { Triple(it.url, s.name, "T${it.season} · E${it.ep} " + it.name) }, 0, false, s) }
+                            FavPill(s); RatePill(s)
+                            Pill("Volver", false) { onClose() }
+                        }
+                    }
+                }
+            }
+            if (info != null) item(key = "cast") { CastRow(info) }
+            item(key = "seasons") {
+                when {
+                    list == null -> Text("Cargando capítulos…", color = Color(0xFFB8BCC4), modifier = Modifier.padding(top = 10.dp))
+                    list.isEmpty() -> Text(err.ifBlank { "Esta serie no tiene capítulos" }, color = Color(0xFFFFB13D), modifier = Modifier.padding(top = 10.dp))
+                    else -> Column(Modifier.padding(top = 14.dp)) {
+                        Text("Capítulos", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(list.map { it.season }.distinct()) { n -> Pill("Temporada $n", n == season) { season = n } } }
+                    }
+                }
+            }
+            itemsIndexed(shown, key = { _, e -> "e" + e.season + "_" + e.ep + "_" + e.url.hashCode() }) { i, e ->
+                val ti = epInfo[e.ep]
+                val title = ti?.name?.takeIf { it.isNotBlank() && !it.matches(Regex("(?i)(episodio|episode|cap[ií]tulo) ?\\d+")) } ?: e.name.ifBlank { "Capítulo ${e.ep}" }
+                var foc by remember { mutableStateOf(false) }
+                Surface(onClick = { play(ctx, shown.map { Triple(it.url, s.name, "T${it.season} · E${it.ep} " + (epInfo[it.ep]?.name?.ifBlank { null } ?: it.name)) }, i, false, s) },
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { foc = it.isFocused }.then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x991A1C21), contentColor = Color.White, focusedContainerColor = Color(0x33FFFFFF), focusedContentColor = Color.White),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f)) {
+                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val img = ti?.still?.ifBlank { null } ?: e.logo
+                        Box(Modifier.size(160.dp, 90.dp).background(Color(0xFF22252B), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                            if (img.startsWith("http")) AsyncImage(ImageRequest.Builder(ctx).data(img).size(320, 180).build(), title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            else Text("E${e.ep}", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                        }
+                        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                            Text("${e.ep}. $title", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!ti?.overview.isNullOrBlank()) Text(ti!!.overview, color = Color(0xFFC9CED6), fontSize = 13.sp, maxLines = if (foc) 4 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                 }
             }
         }
+        LaunchedEffect(season, list) { if (!list.isNullOrEmpty()) { kotlinx.coroutines.delay(80); try { first.requestFocus() } catch (_: Exception) {} } }
     }
 }
 
