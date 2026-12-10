@@ -65,6 +65,8 @@ class NatActivity : ComponentActivity() {
     }
     companion object {
         @Volatile var open = false
+        /** La app normal está abierta solo para una sección (Música, Juegos…): no carga el catálogo y al volver regresa aquí */
+        @Volatile var webLite = false
         fun isTv(c: android.content.Context) = co.mivibra.tv.BuildConfig.FLAVOR == "tv" ||
             (c.getSystemService(android.content.Context.UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
             c.packageManager.hasSystemFeature("android.software.leanback")
@@ -95,7 +97,7 @@ object NatPlay {
 
 private val BG get() = NatTheme.base
 private val ACCENT get() = NatTheme.accent
-private val TABS = listOf("Inicio", "En vivo", "Películas", "Series", "Buscar", "Mi lista")
+private val TABS = listOf("Inicio", "En vivo", "Películas", "Series", "Buscar", "Mi lista", "Más")
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -112,7 +114,7 @@ private fun NatApp(onClose: () -> Unit) {
     val tick by NatPlay.tick
 
     val profiles = remember { Profiles.all(ctx) }
-    var who by remember { mutableStateOf(if (profiles.size <= 1) profiles.firstOrNull() ?: Profiles.P("", "", false, "", "") else null) }
+    var who by remember { mutableStateOf(if (profiles.size <= 1) profiles.firstOrNull() ?: Profiles.P("", "", false, "", "") else Profiles.recent(ctx, profiles)) }
     var adult by remember { mutableStateOf(false) }
     var askAdult by remember { mutableStateOf(false) }
     fun reload(force: Boolean) {
@@ -135,7 +137,7 @@ private fun NatApp(onClose: () -> Unit) {
     LaunchedEffect(who, adult) { val w = who ?: return@LaunchedEffect; NatDb.get(ctx).pid = w.id; NatDb.get(ctx).kidsOnly = w.kids; NatDb.get(ctx).adultOk = adult && !w.kids; ver++ }
     if (who == null) {
         MaterialTheme(colorScheme = darkColorScheme(primary = ACCENT, surface = BG, background = BG)) {
-            ProfilePicker(profiles, Profiles.current(ctx), onPick = { who = it; Profiles.setCurrent(ctx, it.id) }, onClose = onClose)
+            ProfilePicker(profiles, Profiles.current(ctx), onPick = { who = it; Profiles.setCurrent(ctx, it.id); Profiles.markPicked(ctx) }, onClose = onClose)
         }
         return
     }
@@ -151,7 +153,7 @@ private fun NatApp(onClose: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = ACCENT, surface = BG, background = BG)) {
         Box(Modifier.fillMaxSize().background(BG).background(Brush.radialGradient(listOf(ACCENT.copy(alpha = .16f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(200f, 0f), radius = 1100f))) {
             Row(Modifier.fillMaxSize()) {
-                SideBar(tab, onTab = { tab = it }, onMore = onClose, first = navFirst)
+                SideBar(tab, onTab = { tab = it }, onMore = { tab = 6 }, first = navFirst)
                 Column(Modifier.fillMaxSize().padding(start = 24.dp)) {
                     // Arriba: título de la sección, +18, actualizar, abrir así y el perfil con su foto
                     Row(Modifier.fillMaxWidth().padding(top = 18.dp, end = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -174,13 +176,14 @@ private fun NatApp(onClose: () -> Unit) {
                             2 -> KindScreen(NatDb.MOVIE, onOpen = go)
                             3 -> KindScreen(NatDb.SERIES, onOpen = go)
                             4 -> SearchScreen(onOpen = go)
-                            else -> key(tick) { FavScreen(onOpen = go) }
+                            5 -> key(tick) { FavScreen(onOpen = go) }
+                            else -> MoreScreen(me.id, onFull = onClose)
                         }
                     }
                 }
             }
             coll?.let { k -> Box(Modifier.fillMaxSize().background(BG)) { CollectionScreen(k, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) } }
-            detail?.let { DetailScreen(it, onClose = { detail = null }) }
+            detail?.let { DetailScreen(it, onClose = { detail = null }, onOpen = { x -> detail = null; go(x) }) }
             if (askAdult) PinDialog("PIN +18", Profiles.adultPin(ctx), onOk = { askAdult = false; adult = true }, onCancel = { askAdult = false })
             series?.let { SeriesScreen(it, onClose = { series = null }) }
         }
@@ -230,18 +233,23 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
     var rows by remember { mutableStateOf<List<Triple<Int, String, String>>>(emptyList()) }
     LaunchedEffect(Unit) {
         rows = withContext(Dispatchers.IO) {
+            // Orden del Inicio: lo tuyo, estrenos, recién agregado, secciones (anime, doramas…), categorías y canales
             val db = NatDb.get(ctx); val out = ArrayList<Triple<Int, String, String>>()
             if (db.progress(1).isNotEmpty()) out.add(Triple(-1, "", "Continuar viendo"))
             if (db.favs().isNotEmpty()) out.add(Triple(-2, "", "Mi lista"))
-            if (db.count(NatDb.MOVIE) > 0) out.add(Triple(NatDb.MOVIE, "", "Películas recientes"))
-            if (db.count(NatDb.SERIES) > 0) out.add(Triple(NatDb.SERIES, "", "Series recientes"))
-            val mg = db.groups(NatDb.MOVIE).take(8); val sg = db.groups(NatDb.SERIES).take(6); val lg = db.groups(NatDb.LIVE).take(6)
-            val n = maxOf(mg.size, sg.size, lg.size)
+            if (db.estrenos(NatDb.MOVIE, 1).isNotEmpty()) out.add(Triple(-3, "", "Películas de estreno"))
+            if (db.estrenos(NatDb.SERIES, 1).isNotEmpty()) out.add(Triple(-4, "", "Series de estreno"))
+            if (db.count(NatDb.MOVIE) > 0) out.add(Triple(NatDb.MOVIE, "", "Películas recién agregadas"))
+            if (db.count(NatDb.SERIES) > 0) out.add(Triple(NatDb.SERIES, "", "Series recién agregadas"))
+            listOf(Cls.ANIME to "Anime", Cls.DORAMA to "Doramas", Cls.NOVELA to "Novelas", Cls.KIDS to "Para los niños", Cls.DOCU to "Documentales").forEach { (t, n) ->
+                if (db.byTag(t, 1).isNotEmpty()) out.add(Triple(-100 - t, "", n)) }
+            val mg = db.groups(NatDb.MOVIE).filter { it.first != "Otros" }.take(10); val sg = db.groups(NatDb.SERIES).filter { it.first != "Otros" }.take(8)
+            val n = maxOf(mg.size, sg.size)
             for (i in 0 until n) {
-                mg.getOrNull(i)?.let { out.add(Triple(NatDb.MOVIE, it.first, it.first)) }
-                sg.getOrNull(i)?.let { out.add(Triple(NatDb.SERIES, it.first, it.first)) }
-                lg.getOrNull(i)?.let { out.add(Triple(NatDb.LIVE, it.first, it.first)) }
+                mg.getOrNull(i)?.let { out.add(Triple(NatDb.MOVIE, it.first, "Películas · " + it.first)) }
+                sg.getOrNull(i)?.let { out.add(Triple(NatDb.SERIES, it.first, "Series · " + it.first)) }
             }
+            db.groups(NatDb.LIVE).take(6).forEach { out.add(Triple(NatDb.LIVE, it.first, "En vivo · " + it.first)) }
             out
         }
     }
@@ -267,7 +275,8 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
     val ctx = LocalContext.current
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
     LaunchedEffect(kind, grp) {
-        items = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); when { kind == -1 -> db.progress(30).map { it.item }; kind == -2 -> db.favs(); grp.isEmpty() -> db.latest(kind, 30); else -> db.byGroup(kind, grp, 30) } }
+        items = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); when { kind == -1 -> db.progress(30).map { it.item }; kind == -2 -> db.favs(); kind == -3 -> db.estrenos(NatDb.MOVIE, 30); kind == -4 -> db.estrenos(NatDb.SERIES, 30)
+            kind <= -100 -> db.byTag(-100 - kind, 30); grp.isEmpty() -> db.latest(kind, 30); else -> db.byGroup(kind, grp, 30) } }
     }
     if (items.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
@@ -414,7 +423,7 @@ private fun FavPill(it: NatDb.Item) {
 }
 
 @Composable
-private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit) {
+private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit, onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
     val info = useInfo(m)
     var prog by remember(m.id) { mutableStateOf<NatDb.Prog?>(null) }
@@ -424,9 +433,9 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit) {
     LaunchedEffect(m.id) { kotlinx.coroutines.delay(50); try { first.requestFocus() } catch (_: Exception) {} }
     Box(Modifier.fillMaxSize()) {
         Backdrop(info)
-        Row(Modifier.fillMaxSize().padding(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 40.dp), verticalAlignment = Alignment.Top) {
             val poster = info?.poster?.ifBlank { null } ?: m.logo
-            if (poster.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(poster).size(342, 513).build(), m.name, Modifier.size(220.dp, 330.dp), contentScale = ContentScale.Crop)
+            if (poster.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(poster).size(342, 513).build(), m.name, Modifier.size(170.dp, 255.dp), contentScale = ContentScale.Crop)
             Column(Modifier.padding(start = 36.dp)) {
                 Text(info?.title?.ifBlank { null } ?: m.name, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, maxLines = 2)
                 Facts(info, m.grp)
@@ -439,6 +448,13 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit) {
                     FavPill(m)
                     Pill("Volver", false) { onClose() }
                 }
+                // Tráiler (abre la app de YouTube oficial con la búsqueda) y parecidos
+                Row(Modifier.padding(top = 10.dp)) {
+                    Pill("▶ Tráiler", false) {
+                        val q = java.net.URLEncoder.encode((info?.title?.ifBlank { null } ?: m.name) + " tráiler " + (info?.year ?: ""), "UTF-8")
+                        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$q"))) } catch (_: Exception) {}
+                    }
+                }
                 // Otras fuentes del mismo título (otra lista o calidad)
                 var src by remember(m.id) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
                 LaunchedEffect(m.id) { src = withContext(Dispatchers.IO) { NatDb.get(ctx).sources(m) }.filter { s -> s.id != m.id } }
@@ -447,6 +463,10 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit) {
                     src.take(5).forEachIndexed { i, s -> Pill("Fuente " + (i + 2) + (s.grp.takeIf { g -> g.isNotBlank() }?.let { g -> " · " + g.take(14) } ?: ""), false) { play(ctx, listOf(Triple(s.url, s.name, s.grp)), 0, false, m) } }
                 }
             }
+        }
+        // Parecidos (misma categoría) abajo
+        Box(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 8.dp).fillMaxWidth()) {
+            FetchRow("Parecidos", onOpen) { NatDb.get(ctx).similar(m) }
         }
     }
 }
@@ -563,6 +583,12 @@ object Profiles {
     } catch (_: Exception) { emptyList() }
     fun current(ctx: android.content.Context) = ctx.getSharedPreferences("nat", 0).getString("pid", "").orEmpty()
     fun setCurrent(ctx: android.content.Context, id: String) { ctx.getSharedPreferences("nat", 0).edit().putString("pid", id).apply() }
+    /** Si eligió perfil hace poco (volviendo de Música, Juegos…), no se pregunta otra vez */
+    fun recent(ctx: android.content.Context, all: List<P>): P? {
+        val p = ctx.getSharedPreferences("nat", 0); if (System.currentTimeMillis() - p.getLong("pidAt", 0) > 6 * 3600_000L) return null
+        return all.firstOrNull { it.id == p.getString("pid", "") }
+    }
+    fun markPicked(ctx: android.content.Context) { ctx.getSharedPreferences("nat", 0).edit().putLong("pidAt", System.currentTimeMillis()).apply() }
     fun adultPin(ctx: android.content.Context) = ctx.getSharedPreferences("nat", 0).getString("adultPin", "").orEmpty()
     /** Mismo cifrado que la app: SHA-256 de "mivibra:" + PIN */
     fun hash(pin: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(("mivibra:" + pin).toByteArray()).joinToString("") { "%02x".format(it) }
@@ -820,6 +846,54 @@ private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, load: () -> Li
         Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { Poster(it, onOpen) }
+        }
+    }
+}
+
+
+// ---------------- Más: el resto de la app (se abre la sección y al volver al Inicio regresa aquí) ----------------
+private val MORE = listOf(
+    Triple("nav|music", "Música", "Canciones, álbumes y tus listas"), Triple("nav|mangas", "Mangas", "Mangas, manhwas y cómics"),
+    Triple("navAudiobooks|", "Audiolibros", "Para escuchar"), Triple("nav|podcast", "Podcast", "Programas y episodios"), Triple("nav|radio", "Radio", "Emisoras en vivo"),
+    Triple("nav|games", "Juegos", "MiVibra Games Store y consolas"), Triple("nav|cursos", "Cursos", "Aprende algo nuevo"),
+    Triple("openStreams|twitch", "Twitch", "Transmisiones en vivo"), Triple("openStreams|kick", "Kick", "Transmisiones en vivo"),
+    Triple("nav|telegram", "Telegram", "Tus canales"), Triple("nav|party", "Fiesta", "Ver juntos"), Triple("nav|browser", "Navegador", "Páginas web"),
+    Triple("nav|settings", "Ajustes", "Listas, cuenta y preferencias"))
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun MoreScreen(pid: String, onFull: () -> Unit) {
+    val ctx = LocalContext.current
+    LazyVerticalGrid(GridCells.Adaptive(230.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(MORE, key = { _, it -> it.first }) { _, (k, t, sub) ->
+            var foc by remember { mutableStateOf(false) }
+            Surface(onClick = {
+                    val act = k.substringBefore('|'); val arg = k.substringAfter('|')
+                    NatActivity.webLite = true
+                    val u = android.net.Uri.parse("mivibra://go?act=" + android.net.Uri.encode(act) + "&arg=" + android.net.Uri.encode(arg) + "&pid=" + android.net.Uri.encode(pid))
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, u, ctx, co.mivibra.tv.MainActivity::class.java))
+                }, modifier = Modifier.height(96.dp).onFocusChanged { foc = it.isFocused },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color.White),
+                border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x21FFFFFF)))),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.Center) {
+                    Text(t, color = if (foc) Color.Black else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text(sub, color = if (foc) Color(0xFF444444) else Color(0xFFA39C94), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        item(key = "full") {
+            Surface(onClick = { NatActivity.webLite = false; onFull() }, modifier = Modifier.height(96.dp),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = ACCENT.copy(alpha = .22f), focusedContainerColor = ACCENT),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.Center) {
+                    Text("App completa", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("Abrir la versión normal", color = Color(0xFFE6E1DC), fontSize = 13.sp)
+                }
+            }
         }
     }
 }

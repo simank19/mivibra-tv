@@ -99,6 +99,8 @@
     })();
   }
   MV.go = function (name, arg, opts) {
+    // Abierta desde la versión nativa (solo para Música, Lectura, Juegos…): volver al Inicio regresa a la nativa
+    if (name === 'home' && A && A.webLite && A.webLite() && A.backToNative) { A.backToNative(); return; }
     opts = opts || {};
     if (!opts.replace && view.name !== 'boot' && !(view.name === name && view.arg === arg)) {
       var f = document.activeElement;
@@ -171,6 +173,8 @@
       ['nav', 'podcast', IC.mic, 'Podcast'], ['navAudiobooks', '', IC.headphones, 'Audiolibros'], ['nav', 'radio', IC.radio, 'Radio'], ['nav', 'cursos', IC.play, 'Cursos'],
       ['adultOpen', '', IC.lock, '+18'], ['openStreams', 'twitch', img('twitch.svg'), 'Twitch'], ['openStreams', 'kick', img('kick.svg'), 'Kick'], ['nav', 'youtube', IC.yt, 'YouTube'],
       ['openDiag', '', IC.diag, 'Diagnóstico'], ['nav', 'telegram', IC.send, 'Telegram'], ['nav', 'party', IC.party, 'Fiesta']];
+    // En TV no va Lectura (leer libros es para celular y tablet)
+    if (MV.device.tv) T = T.filter(function (x) { return x[1] !== 'books'; });
     var cur = view.name;
     return '<span class="navsep" aria-hidden="true"></span>' + T.map(function (t) {
       var on = t[0] === 'nav' && cur === t[1];
@@ -2263,6 +2267,16 @@
       for (var k = 0; k < its.length; k += 1500) A.natImport(l.id, JSON.stringify(its.slice(k, k + 1500)), k === 0, k + 1500 >= its.length);
     });
   }
+  // La versión nativa pide abrir una sección (Música, Lectura, Juegos…) con el mismo perfil
+  MV.natGo = function (act, arg, pid) {
+    (function w(n) {
+      if (!(MV.ACT && S && S.profiles)) { if (n < 60) setTimeout(function () { w(n + 1); }, 300); return; }
+      try {
+        if (pid && S.pid !== pid && MV.ACT.pickProfile) MV.ACT.pickProfile(pid);
+        setTimeout(function () { var f = MV.ACT[act]; if (f) f(arg || ''); }, 350);
+      } catch (e) {}
+    })(0);
+  };
   MV.natOpen = function () { var p = natPayload(); natImport(p.lists); A.openNative(JSON.stringify(p)); };
   // Se mantiene al día sola (listas, perfiles, PIN) para que la versión nativa abra directo
   var natLast = '';

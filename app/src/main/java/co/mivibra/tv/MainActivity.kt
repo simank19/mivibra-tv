@@ -195,14 +195,22 @@ class MainActivity : ComponentActivity() {
         handleViewIntent(intent)
         // Al volver a abrir desde el menú de la TV se cerraba la versión nativa (la app vuelve al inicio de su pila)
         // y aparecía la normal: ahora vuelve a la nativa, igual que al encenderla
-        if (intent.action == Intent.ACTION_MAIN && !co.mivibra.tv.nat.NatActivity.open && co.mivibra.tv.nat.NatActivity.autoStart(this))
+        if (intent.action == Intent.ACTION_MAIN && !co.mivibra.tv.nat.NatActivity.open && co.mivibra.tv.nat.NatActivity.autoStart(this)) {
+            co.mivibra.tv.nat.NatActivity.webLite = false
             startActivity(Intent(this, co.mivibra.tv.nat.NatActivity::class.java))
+        }
     }
 
     private fun handleViewIntent(i: Intent?) {
         val uri = i?.data ?: return
         if (i.action != Intent.ACTION_VIEW) return
         // Desde "Continuar viendo" del inicio de Android TV
+        // Desde la versión nativa: abrir una sección de la app (mivibra://go?act=nav&arg=music&pid=…)
+        if (uri.scheme == "mivibra" && uri.host == "go") {
+            val q = { k: String -> org.json.JSONObject.quote(uri.getQueryParameter(k) ?: "") }
+            js("(function w(n){if(window.MV&&MV.natGo){MV.natGo(" + q("act") + "," + q("arg") + "," + q("pid") + ")}else if(n<80)setTimeout(function(){w(n+1)},250)})(0)")
+            return
+        }
         if (uri.scheme == "mivibra") {
             val key = uri.getQueryParameter("key") ?: return
             // play = seguir viendo; open = abrir la ficha (fila de recomendados)

@@ -172,6 +172,13 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind=? AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
     fun latest(kind: Int, limit: Int) = cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND logo<>''$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString()))
     fun count(kind: Int): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM items WHERE kind=?$F", arrayOf(kind.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    /** Estrenos: títulos de este año y el anterior */
+    fun estrenos(kind: Int, limit: Int): List<Item> {
+        val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        return cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND (dk LIKE ? OR dk LIKE ?)$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString(), "%|$y", "%|" + (y - 1)))
+    }
+    /** Parecidos: misma categoría (y mismo tipo), sin el propio título */
+    fun similar(it: Item, limit: Int = 20) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind=? AND grp=? AND dk<>(SELECT dk FROM items WHERE id=?)$F GROUP BY dk ORDER BY RANDOM() LIMIT $limit", arrayOf(it.kind.toString(), it.grp, it.id))
     /** Anime, novelas, doramas, documentales, infantil… (películas y series juntas) */
     fun byTag(tag: Int, limit: Int, offset: Int = 0) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0$F GROUP BY dk ORDER BY o LIMIT $limit OFFSET $offset", arrayOf())
     fun tagGroups(tag: Int): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT grp, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0$F GROUP BY grp ORDER BY n DESC LIMIT 30", null).use { c ->

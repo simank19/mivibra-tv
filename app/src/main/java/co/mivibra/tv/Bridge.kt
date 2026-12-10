@@ -212,7 +212,10 @@ class Bridge(private val a: MainActivity) {
     /** Listas, perfiles y PIN al día para la versión nativa (sin abrirla) */
     @JavascriptInterface fun natSync(json: String) { co.mivibra.tv.nat.NatLoader.saveLists(a, json) }
     /** ¿Está abierta la versión nativa? (mientras tanto la app web no carga el catálogo) */
-    @JavascriptInterface fun nativeMode(): Boolean = co.mivibra.tv.nat.NatActivity.open
+    @JavascriptInterface fun nativeMode(): Boolean = co.mivibra.tv.nat.NatActivity.open || co.mivibra.tv.nat.NatActivity.webLite
+    /** Abierta desde la nativa solo para una sección: al volver al Inicio se regresa a la nativa */
+    @JavascriptInterface fun webLite(): Boolean = co.mivibra.tv.nat.NatActivity.webLite
+    @JavascriptInterface fun backToNative() { a.runOnUiThread { a.startActivity(android.content.Intent(a, co.mivibra.tv.nat.NatActivity::class.java)) } }
     /** La app pasa a la versión nativa los títulos de listas que solo ella sabe leer (MAC, Stremio, plugins) */
     @JavascriptInterface fun natImport(list: String, json: String, first: Boolean, last: Boolean) { co.mivibra.tv.nat.NatLoader.importItems(a, list, json, first, last) }
     /** Abre la versión nativa (Compose for TV) con las listas encendidas */
