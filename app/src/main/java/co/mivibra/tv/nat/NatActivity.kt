@@ -110,9 +110,9 @@ private val NAV = listOf(
     NavIt("4", "Buscar", Ic.search), NavIt("5", "Mi lista", Ic.heart),
     NavIt("radio", "Radio", Ic.radio), NavIt("adult", "+18", Ic.lock),
     NavIt("yt", "YouTube", Ic.play), NavIt("st:twitch", "Twitch", Ic.live), NavIt("st:kick", "Kick", Ic.live),
-    NavIt("web:nav|browser", "Navegador", Ic.globe),
-    NavIt("web:nav|music", "Música", Ic.music), NavIt("web:nav|podcast", "Podcast", Ic.podcast),
-    NavIt("web:nav|games", "Juegos", Ic.games), NavIt("web:nav|settings", "Ajustes", Ic.gear))
+    NavIt("browser", "Navegador", Ic.globe),
+    NavIt("music", "Música", Ic.music), NavIt("podcast", "Podcast", Ic.podcast),
+    NavIt("games", "Juegos", Ic.games), NavIt("web:nav|settings", "Ajustes", Ic.gear))
 
 /** Abre una sección de la app (Música, Juegos…) con el mismo perfil; al volver al Inicio regresa aquí */
 private fun openWeb(ctx: android.content.Context, k: String, pid: String) {
@@ -187,6 +187,8 @@ private fun NatApp(onClose: () -> Unit) {
                     More.cur.value = null
                     when {
                         n.key.startsWith("web:") -> openWeb(ctx, n.key.removePrefix("web:"), me.id)   // Música, Juegos… de la app
+                        n.key == "browser" -> ctx.startActivity(Intent(ctx, BrowserActivity::class.java))
+                        n.key == "music" || n.key == "podcast" || n.key == "games" -> coll = n.key
                         n.key == "adult" -> when {
                             me.kids -> {}
                             Profiles.adultPin(ctx).isBlank() -> openWeb(ctx, "nav|settings", me.id)   // primero hay que crear el usuario +18 y su PIN
@@ -218,6 +220,7 @@ private fun NatApp(onClose: () -> Unit) {
                         val ck = coll
                         val more = More.cur.value
                         if (more != null) MoreGrid(more, go) { More.cur.value = null } else
+                        if (ck == "music") MusicScreen(me.id, onBack = { coll = null }) else if (ck == "podcast") PodcastScreen(onBack = { coll = null }) else if (ck == "games") GamesScreen(me.id, onBack = { coll = null }) else
                         if (ck == "yt") YouTubeScreen(onBack = { coll = null }) else if (ck != null && ck.startsWith("st:")) StreamsScreen(ck.removePrefix("st:"), onBack = { coll = null }) else if (ck == "adult") AdultScreen(onOpen = go, onBack = { coll = null }) else if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
                                 when { k.startsWith("web:") -> openWeb(ctx, k.removePrefix("web:"), me.id); k.startsWith("tab:") -> { coll = null; tab = k.removePrefix("tab:").toInt() }; else -> coll = k } }) }
@@ -1532,6 +1535,146 @@ private fun YouTubeScreen(onBack: () -> Unit) {
             else -> LazyVerticalGrid(GridCells.Adaptive(240.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(l, key = { _, v -> v.id }) { _, v -> VidCard(v, false) { NatStreams.play(ctx, "youtube", v.id) } }
+            }
+        }
+    }
+}
+
+
+// ---------------- Música, Podcast y Juegos ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ArtCard(title: String, sub: String, art: String, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    Surface(onClick = onClick, modifier = Modifier.width(150.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x2EFFFFFF)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(150.dp).background(Color(0xFF1A1C21)), contentAlignment = Alignment.Center) {
+                if (art.startsWith("http")) AsyncImage(ImageRequest.Builder(ctx).data(art).size(300, 300).build(), title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Text(title.take(2).uppercase(), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+            }
+            Column(Modifier.padding(8.dp)) {
+                Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (sub.isNotBlank()) Text(sub, color = Color(0xFFA39C94), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Encabezado con Volver, título y buscador (Enter o «Buscar») */
+@Composable
+private fun SearchHead(title: String, hint: String, q: String, onQ: (String) -> Unit, onSearch: () -> Unit, onBack: () -> Unit, extra: @Composable () -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Pill("‹ Volver", false) { onBack() }
+        Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp, end = 12.dp))
+        extra()
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+        BasicTextField(q, onQ, singleLine = true, cursorBrush = SolidColor(ACCENT),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch() }),
+            modifier = Modifier.weight(1f).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+            decorationBox = { inner -> if (q.isEmpty()) Text(hint, color = Color(0xFF8A8F98), fontSize = 18.sp); inner() })
+        Pill("Buscar", false) { onSearch() }
+    }
+}
+
+@Composable
+private fun CardList(key: String, load: () -> List<NatMedia.Card>, empty: String, onPick: (List<NatMedia.Card>, Int) -> Unit) {
+    var list by remember(key) { mutableStateOf<List<NatMedia.Card>?>(Mem.m[key] as? List<NatMedia.Card>) }
+    var err by remember(key) { mutableStateOf("") }
+    LaunchedEffect(key) {
+        if (list != null) return@LaunchedEffect
+        try { val r = withContext(Dispatchers.IO) { load() }; Mem.m[key] = r; list = r } catch (e: Exception) { list = emptyList(); err = "No se pudo cargar: " + (e.message ?: "sin conexión") }
+    }
+    val l = list
+    when {
+        l == null -> Text("Cargando…", color = Color(0xFFB8BCC4), fontSize = 16.sp)
+        l.isEmpty() -> Text(err.ifBlank { empty }, color = Color(0xFFB8BCC4), fontSize = 16.sp)
+        else -> LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(l, key = { i, c -> c.id + i }) { i, c -> ArtCard(c.title, c.sub, c.art) { onPick(l, i) } }
+        }
+    }
+}
+
+@Composable
+private fun MusicScreen(pid: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    BackHandler { onBack() }
+    var q by rememberSaveable { mutableStateOf("") }
+    var sent by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
+        SearchHead("Música", "Buscar canciones o artistas…", q, { q = it }, { sent = q.trim() }, onBack) {
+            Pill("YouTube Music", false) { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://music.youtube.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
+            Pill("MiVibra Music Store", false) { openWeb(ctx, "nav|music", pid) }
+        }
+        Text(if (sent.isEmpty()) "Lo más escuchado hoy · música libre de Audius" else "Resultados para «$sent»", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+        CardList("music:$sent", { NatMedia.music(sent) }, "Sin canciones.") { l, i -> play(ctx, l.map { Triple(it.url, it.title, it.sub) }, i, false, null) }
+    }
+}
+
+@Composable
+private fun PodcastScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var q by rememberSaveable { mutableStateOf("") }
+    var sent by rememberSaveable { mutableStateOf("") }
+    var show by remember { mutableStateOf<NatMedia.Card?>(null) }
+    BackHandler { if (show != null) show = null else onBack() }
+    Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
+        val sh = show
+        if (sh != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Pill("‹ Volver", false) { show = null }
+                Text(sh.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            CardList("pod:" + sh.id, { NatMedia.episodes(sh.id).map { it.copy(art = it.art.ifBlank { sh.art }) } }, "Este programa no tiene capítulos.") { l, i -> play(ctx, l.map { Triple(it.url, it.title, sh.title) }, i, false, null) }
+            return@Column
+        }
+        SearchHead("Podcast", "Buscar programas…", q, { q = it }, { sent = q.trim() }, onBack)
+        Text(if (sent.isEmpty()) "Los más escuchados en Colombia" else "Resultados para «$sent»", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+        CardList("pods:$sent", { NatMedia.podcasts(sent) }, "Sin programas.") { l, i -> show = l[i] }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun GamesScreen(pid: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    BackHandler { onBack() }
+    val all = remember { NatMedia.games(ctx) }
+    var sys by rememberSaveable { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf("") }
+    val systems = remember(all) { all.groupBy { it.sys }.map { it.key to it.value.size }.sortedByDescending { it.second } }
+    val shown = remember(all, sys, q) { all.filter { (sys.isEmpty() || it.sys == sys) && (q.isBlank() || it.name.contains(q.trim(), true)) } }
+    Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
+        SearchHead("Juegos", "Buscar juego…", q, { q = it }, {}, onBack) {
+            Pill("Modo consola y más", false) { openWeb(ctx, "nav|games", pid) }
+            Pill("Movimiento", false) { openWeb(ctx, "nav|movimiento", pid) }
+        }
+        if (all.isEmpty()) { Text("Aún no hay juegos. Abre «Modo consola y más» y usa «Buscar juegos» para encontrar tus ROMs en la memoria, USB o discos.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp)); return@Column }
+        LazyRow(contentPadding = PaddingValues(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Pill("Todo · " + all.size, sys.isEmpty()) { sys = "" } }
+            items(systems, key = { it.first }) { (s, n) -> Pill("$s · $n", sys == s) { sys = s } }
+        }
+        LazyVerticalGrid(GridCells.Adaptive(200.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(shown, key = { _, g -> g.path }) { _, g ->
+                val c = try { Color(android.graphics.Color.parseColor(g.color)) } catch (_: Exception) { Color(0xFF6B7280) }
+                Surface(onClick = { openWeb(ctx, "natRom|" + g.path, pid) }, modifier = Modifier.height(96.dp),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = c.copy(alpha = 0.35f), focusedContainerColor = c.copy(alpha = 0.6f)),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
+                    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Text(g.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(g.sys, color = Color(0xCCFFFFFF), fontSize = 12.sp)
+                    }
+                }
             }
         }
     }
