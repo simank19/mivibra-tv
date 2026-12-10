@@ -61,7 +61,7 @@ object NatLoader {
         return false
     }
 
-    private fun native(l: JSONObject) = l.optString("type") in setOf("", "m3u", "url", "file", "xtream")
+    private fun native(l: JSONObject) = l.optString("type") in setOf("", "m3u", "url", "file", "xtream", "stremio")
     private fun key(l: JSONObject) = l.optString("id").ifBlank { l.optString("url").ifBlank { l.optString("host") + l.optString("user") } }
 
     /** Carga las listas viejas o nuevas. progress(texto). Devuelve los errores por lista. */
@@ -79,6 +79,8 @@ object NatLoader {
                 when (l.optString("type")) {
                     "xtream" -> xtream(db, k, l, progress, name)
                     "", "m3u", "url", "file" -> m3u(db, k, l.optString("url"), progress, name)
+                    // Addons de Stremio: la versión de TV lee sus catálogos directo (antes solo los pasaba la app y no llegaban)
+                    "stremio" -> NatStremio.load(db, k, l.optString("url"), progress, name)
                     // Portales MAC, Stremio, plugins…: los arma la app y los pasa ya listos (importItems)
                     else -> continue
                 }
@@ -288,7 +290,9 @@ object NatLoader {
     /** Capítulos de una serie: de la base (M3U) o del servidor (Xtream). */
     fun episodes(ctx: Context, item: NatDb.Item): List<NatDb.Ep> {
         val db = NatDb.get(ctx)
-        val xt = try { JSONObject(item.extra).optString("xt") } catch (_: Exception) { "" }
+        val ex = try { JSONObject(item.extra) } catch (_: Exception) { JSONObject() }
+        if (ex.optString("st").isNotBlank()) return NatStremio.episodes(ex)
+        val xt = ex.optString("xt")
         if (xt.isBlank()) return db.episodes(item.id)
         val ls = lists(ctx); var l: JSONObject? = null
         for (i in 0 until ls.length()) { val o = ls.optJSONObject(i) ?: continue; if (key(o) == item.list) { l = o; break } }

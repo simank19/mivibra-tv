@@ -2260,7 +2260,7 @@
   // Listas que solo la app sabe leer (portales MAC, Stremio, plugins…): se pasan ya armadas
   function natImport(ls) {
     if (!A || !A.natImport) return;
-    var NATIVE_T = { m3u: 1, url: 1, file: 1, xtream: 1, '': 1 };
+    var NATIVE_T = { m3u: 1, url: 1, file: 1, xtream: 1, stremio: 1, '': 1 };   // los addons de Stremio los lee la versión de TV directo
     ls.filter(function (l) { return !NATIVE_T[l.type]; }).forEach(function (l) {
       var its = (S.items || []).filter(function (i) { return i.list === l.id && i.type !== 'book'; }).map(function (i, n) {
         return { key: i.key, type: i.type, name: i.name, group: i.group, poster: i.poster || '', logo: i.logo || '', url: i.url || '', tvg: i.tvg || '', stk: i.stk || undefined, ord: n,

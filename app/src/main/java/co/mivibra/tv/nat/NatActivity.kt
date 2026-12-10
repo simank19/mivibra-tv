@@ -680,6 +680,22 @@ private fun resume(ctx: android.content.Context, it: NatDb.Item) {
 }
 
 private fun play(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean, item: NatDb.Item?, startMs: Long = 0, alts: List<List<String>> = emptyList()) {
+    // Títulos de addons de Stremio: primero se piden sus enlaces directos a los addons instalados
+    val sel = q.getOrNull(index)
+    if (sel != null && sel.first.startsWith("stremio:")) {
+        android.widget.Toast.makeText(ctx, "Buscando enlaces en tus addons…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val s = try { NatStremio.streams(ctx, sel.first) } catch (_: Exception) { emptyList() }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (s.isEmpty()) android.widget.Toast.makeText(ctx, "Ningún addon dio un enlace directo para este título", android.widget.Toast.LENGTH_LONG).show()
+                else playNow(ctx, listOf(Triple(s[0], sel.second, sel.third)), 0, live, item, startMs, listOf(s.drop(1)))
+            }
+        }.start()
+        return
+    }
+    playNow(ctx, q, index, live, item, startMs, alts)
+}
+private fun playNow(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean, item: NatDb.Item?, startMs: Long = 0, alts: List<List<String>> = emptyList()) {
     val arr = JSONArray()
     q.forEachIndexed { qi, (url, title, sub) ->
         val o = JSONObject().put("title", title).put("subtitle", sub).put("id", "nat:" + url.hashCode())

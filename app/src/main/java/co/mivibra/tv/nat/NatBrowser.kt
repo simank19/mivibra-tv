@@ -71,7 +71,7 @@ class BrowserActivity : Activity() {
         bar.addView(iconBtn("⌂", "Inicio") { go("https://www.google.com") })
         url = EditText(this).apply {
             setSingleLine(); textSize = 17f; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#8A8F98")); hint = "Buscar o escribir una dirección"
-            imeOptions = EditorInfo.IME_ACTION_GO; selectAllOnFocus = true
+            imeOptions = EditorInfo.IME_ACTION_GO; setSelectAllOnFocus(true)
             background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 100 * d; setColor(Color.parseColor("#1E2128")) }
             setPadding((20 * d).toInt(), 0, (20 * d).toInt(), 0)
             setOnFocusChangeListener { v, f -> (v.background as android.graphics.drawable.GradientDrawable).setStroke(if (f) (3 * d).toInt() else 0, Color.WHITE) }
