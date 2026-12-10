@@ -181,7 +181,7 @@ private fun NatApp(onClose: () -> Unit) {
                 Column(Modifier.fillMaxSize().padding(start = 24.dp)) {
                     // Arriba: título de la sección, +18, actualizar, abrir así y el perfil con su foto
                     Row(Modifier.fillMaxWidth().padding(top = 18.dp, end = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (coll != null) "" else TABS.getOrElse(tab) { "" }, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                        if (tab == 0 && coll == null) Greeting(me.name) else Text(if (coll != null) "" else TABS.getOrElse(tab) { "" }, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
                         Spacer(Modifier.weight(1f))
                         if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) RoundIc(Ic.lock, adult) { if (adult) adult = false else askAdult = true }
                         RoundIc(Ic.refresh) { reload(true) }
@@ -195,7 +195,8 @@ private fun NatApp(onClose: () -> Unit) {
                     key(ver) {
                         val ck = coll
                         if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
-                            0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k -> coll = k }) }
+                            0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
+                                when { k.startsWith("web:") -> openWeb(ctx, k.removePrefix("web:"), me.id); k.startsWith("tab:") -> { coll = null; tab = k.removePrefix("tab:").toInt() }; else -> coll = k } }) }
                             1 -> LiveScreen(onOpen = go)
                             2 -> KindScreen(NatDb.MOVIE, onOpen = go)
                             3 -> KindScreen(NatDb.SERIES, onOpen = go)
@@ -280,7 +281,7 @@ private fun HomeScreen(onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.Item) -> Uni
     if (rows.isEmpty()) { Empty(); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
         if (picks.isNotEmpty()) item(key = "hero") { Hero(picks, onOpen, onPlay) }
-        item(key = "explore") { ExploreChips(onExplore) }
+        item(key = "moments") { Moments(onExplore) }
         items(rows, key = { it.first.toString() + "|" + it.second + "|" + it.third }) { (kind, grp, title) -> CatRow(kind, grp, title, onOpen) }
     }
 }
@@ -908,6 +909,55 @@ private fun CastRow(info: NatTmdb.Info) {
                     }
                     Text(p.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     Text(p.role, color = Color(0xFFA39C94), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+
+// ---------------- Saludo del Inicio (como la app): fecha, «Buenas tardes, Nombre» y cuánto hay ----------------
+@Composable
+private fun Greeting(name: String) {
+    val ctx = LocalContext.current
+    var counts by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { counts = withContext(Dispatchers.IO) { val d = NatDb.get(ctx)
+        val f = { n: Int -> java.text.NumberFormat.getIntegerInstance(java.util.Locale("es", "CO")).format(n.toLong()) }
+        f(d.count(NatDb.LIVE)) + " canales en vivo · " + f(d.count(NatDb.MOVIE)) + " películas · " + f(d.count(NatDb.SERIES)) + " series" } }
+    val now = java.util.Calendar.getInstance(); val h = now.get(java.util.Calendar.HOUR_OF_DAY)
+    val saludo = if (h < 12) "Buenos días" else if (h < 19) "Buenas tardes" else "Buenas noches"
+    val fecha = SimpleDateFormat("EEEE, d 'de' MMMM", java.util.Locale("es")).format(now.time).replaceFirstChar { it.uppercase() }
+    Column {
+        Text(fecha, color = Color(0xFFD6D9DC), fontSize = 13.sp)
+        Text("$saludo, $name", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+        if (counts.isNotBlank()) Text(counts, color = Color(0xFFD6D9DC), fontSize = 13.sp)
+    }
+}
+
+// ---------------- Momentos (como la app): accesos según el momento del día ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun Moments(onGo: (String) -> Unit) {
+    val list = listOf(
+        listOf("tab:1", "Mañana informativa", "Noticias en vivo"), listOf("tab:2", "Noche de películas", "Películas para ver"),
+        listOf("tag:${Cls.KIDS}", "Hora de los niños", "Contenido infantil"), listOf("web:nav|games", "Juegos", "Consolas y juegos"),
+        listOf("tag:${Cls.ANIME}", "Anime", "Series y películas"), listOf("tag:${Cls.NOVELA}", "Novelas", "Para seguir"), listOf("plat", "Plataformas", "Netflix, Disney+, Max…"))
+    val icons = mapOf("tab:1" to Ic.live, "tab:2" to Ic.movie, "tag:${Cls.KIDS}" to Ic.kids, "web:nav|games" to Ic.games, "tag:${Cls.ANIME}" to Ic.anime, "tag:${Cls.NOVELA}" to Ic.novela, "plat" to Ic.star)
+    LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(list) { (k, t, sub) ->
+            var foc by remember { mutableStateOf(false) }
+            Surface(onClick = { onGo(k) }, modifier = Modifier.height(62.dp).onFocusChanged { foc = it.isFocused },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x14FFFFFF), focusedContainerColor = Color.White),
+                border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x21FFFFFF)))),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
+                Row(Modifier.fillMaxHeight().padding(start = 8.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (foc) ACCENT else Color(0x1FFFFFFF)), contentAlignment = Alignment.Center) {
+                        icons[k]?.let { Icon2(it, if (foc) Color.Black else Color.White, 20) } }
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(t, color = if (foc) Color.Black else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                        Text(sub, color = if (foc) Color(0xFF444444) else Color(0xFFD6D9DC), fontSize = 12.sp, maxLines = 1)
+                    }
                 }
             }
         }

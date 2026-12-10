@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -189,7 +190,8 @@ fun Hero(picks: List<NatDb.Item>, onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.I
     Box(Modifier.padding(end = 30.dp, top = 6.dp).fillMaxWidth().height(330.dp).clip(RoundedCornerShape(26.dp))
         .background(Color(0xFF121317)).border(1.dp, NatTheme.line, RoundedCornerShape(26.dp)).onFocusChanged { f -> hold = f.hasFocus }) {
         if (inf != null && inf.backdrop.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(inf.backdrop).size(1280, 720).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .6f)
-        else Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(NatTheme.accent.copy(alpha = .35f), Color.Transparent), radius = 900f)))
+        // Sin fondo de TMDB: degradado de color propio de cada título (como la app)
+        else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(((it.name.hashCode() and 0x7fffffff) % 360).toFloat(), .65f, .62f), Color(0xFF121317)))))
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF20E0F12), Color(0xB30E0F12), Color(0x400E0F12)))))
         Row(Modifier.fillMaxSize().padding(start = 30.dp, end = 26.dp, top = 26.dp, bottom = 36.dp)) {
             Column(Modifier.weight(1f).widthIn(max = 640.dp)) {
