@@ -19,6 +19,8 @@ object NatLoader {
     val keyVer = androidx.compose.runtime.mutableIntStateOf(0)
     /** Sube cada vez que termina una carga de listas: las pantallas vuelven a leer */
     @Volatile var gen = 0
+    /** Cambió el contenido (listas leídas o categorías marcadas): lo guardado en pantalla se vuelve a pedir */
+    fun changed(ctx: Context) { ctx.getSharedPreferences("nat", 0).edit().putLong("dataAt", System.currentTimeMillis()).apply() }
     fun saveLists(ctx: Context, json: String) {
         // Llega {lists:[…], tmdb:"clave"} (o solo la lista de listas, versión anterior)
         val o = try { if (json.trim().startsWith("{")) JSONObject(json) else null } catch (_: Exception) { null }
@@ -84,7 +86,7 @@ object NatLoader {
         }
         db.setMeta("fmt", FMT)
         try { db.rebuildFts() } catch (_: Exception) {}
-        gen++
+        gen++; changed(ctx)
         return errs
     }
 
@@ -115,7 +117,7 @@ object NatLoader {
             }
             w.done()
         } catch (e: Exception) { w.fail() }
-        if (last) { db.setMeta("imp:$list", "1"); db.setMeta("ts:$list", System.currentTimeMillis().toString()); try { db.rebuildFts() } catch (_: Exception) {}; gen++ }
+        if (last) { db.setMeta("imp:$list", "1"); db.setMeta("ts:$list", System.currentTimeMillis().toString()); try { db.rebuildFts() } catch (_: Exception) {}; gen++; changed(ctx) }
     }
     /** Enlace que el reproductor sabe abrir: http… o un pedido al portal MAC ("stk:" + datos) */
     private fun playable(o: JSONObject): String? {

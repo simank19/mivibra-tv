@@ -108,8 +108,11 @@ private val NAV = listOf(
     NavIt("tag:${Cls.NOVELA}", "Novelas", Ic.novela), NavIt("tag:${Cls.ANIME}", "Anime", Ic.anime), NavIt("tag:${Cls.DORAMA}", "Doramas", Ic.dorama),
     NavIt("tag:${Cls.KIDS}", "Infantil", Ic.kids), NavIt("tag:${Cls.DOCU}", "Docs", Ic.docu), NavIt("plat", "Plataformas", Ic.star),
     NavIt("4", "Buscar", Ic.search), NavIt("5", "Mi lista", Ic.heart),
-    NavIt("web:nav|music", "Música", Ic.music), NavIt("web:nav|mangas", "Mangas", Ic.manga), NavIt("web:nav|podcast", "Podcast", Ic.podcast),
-    NavIt("web:nav|radio", "Radio", Ic.radio), NavIt("web:nav|games", "Juegos", Ic.games), NavIt("web:nav|settings", "Ajustes", Ic.gear))
+    NavIt("radio", "Radio", Ic.radio),
+    NavIt("web:nav|youtube", "YouTube", Ic.play), NavIt("web:openStreams|twitch", "Twitch", Ic.live), NavIt("web:openStreams|kick", "Kick", Ic.live),
+    NavIt("web:nav|browser", "Navegador", Ic.globe),
+    NavIt("web:nav|music", "Música", Ic.music), NavIt("web:nav|podcast", "Podcast", Ic.podcast),
+    NavIt("web:nav|games", "Juegos", Ic.games), NavIt("web:nav|settings", "Ajustes", Ic.gear))
 
 /** Abre una sección de la app (Música, Juegos…) con el mismo perfil; al volver al Inicio regresa aquí */
 private fun openWeb(ctx: android.content.Context, k: String, pid: String) {
@@ -155,7 +158,7 @@ private fun NatApp(onClose: () -> Unit) {
         }
     }
     // Categorías automáticas: se marcan una vez por título en segundo plano; al terminar aparecen las filas
-    LaunchedEffect(ver) { val n = withContext(Dispatchers.IO) { try { NatDb.get(ctx).ensureGen() } catch (_: Exception) { 0 } }; if (n > 0) NatLoader.keyVer.intValue++ }
+    LaunchedEffect(ver) { val n = withContext(Dispatchers.IO) { try { NatDb.get(ctx).ensureGen() } catch (_: Exception) { 0 } }; if (n > 0) { NatLoader.changed(ctx); NatLoader.keyVer.intValue++ } }
     LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) else if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } } } }
     // Perfil elegido: qué se ve (infantil / +18) y de quién son Continuar viendo y Mi lista
     LaunchedEffect(who, adult) { val w = who ?: return@LaunchedEffect; NatDb.get(ctx).pid = w.id; NatDb.get(ctx).kidsOnly = w.kids; NatDb.get(ctx).adultOk = adult && !w.kids; ver++ }
@@ -182,7 +185,7 @@ private fun NatApp(onClose: () -> Unit) {
                 SideBar(NAV, sel = coll ?: tab.toString(), onPick = { n ->
                     when {
                         n.key.startsWith("web:") -> openWeb(ctx, n.key.removePrefix("web:"), me.id)   // Música, Juegos… de la app
-                        n.key.startsWith("tag:") || n.key == "plat" -> coll = n.key
+                        n.key.startsWith("tag:") || n.key == "plat" || n.key == "radio" -> coll = n.key
                         else -> { coll = null; tab = n.key.toInt() }
                     } }, first = navFirst)
                 Column(Modifier.fillMaxSize().padding(start = 24.dp)) {
@@ -205,7 +208,7 @@ private fun NatApp(onClose: () -> Unit) {
                     remember(sig) { if (Mem.sig != sig) { Mem.m.clear(); Mem.sig = sig }; 0 }
                     key(ver, kv) {
                         val ck = coll
-                        if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
+                        if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
                                 when { k.startsWith("web:") -> openWeb(ctx, k.removePrefix("web:"), me.id); k.startsWith("tab:") -> { coll = null; tab = k.removePrefix("tab:").toInt() }; else -> coll = k } }) }
                             1 -> LiveScreen(onOpen = go)
@@ -369,11 +372,14 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
     // Como la app: una fila de carátulas por categoría (estrenos y recién agregadas primero); «Ver todo» abre la cuadrícula
     val ctx = LocalContext.current
     var all by remember(kind) { mutableStateOf<String?>(null) }
+    var finding by remember(kind) { mutableStateOf(false) }
+    if (finding) { SectionSearch(if (kind == NatDb.SERIES) "series" else "películas", { q -> NatDb.get(ctx).search(q, 200, kind) }, onOpen) { finding = false }; return }
     val g = memo<List<Pair<String, Int>>?>("groups:$kind", null) { NatDb.get(ctx).groups(kind) } ?: return
     if (g.isEmpty()) { Empty(); return }
     val a = all
     if (a != null) { BackHandler { all = null }; GroupGrid(kind, a, onOpen, onBack = { all = null }); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
+        item(key = "find") { Row(Modifier.padding(top = 4.dp)) { Pill("🔍 Buscar en " + (if (kind == NatDb.SERIES) "series" else "películas"), false) { finding = true } } }
         item(key = "est") { FetchRow("De estreno", onOpen, ck = "k$kind:est") { NatDb.get(ctx).estrenos(kind, 30) } }
         item(key = "new") { FetchRow("Recién agregadas", onOpen, ck = "k$kind:new") { NatDb.get(ctx).latest(kind, 30) } }
         // Categorías automáticas (géneros y décadas) antes de las de la lista; las vacías no se muestran
@@ -896,11 +902,14 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
             }
             else -> {
                 val tag = k.removePrefix("tag:").toIntOrNull() ?: 0
+                var finding by remember(k) { mutableStateOf(false) }
+                if (finding) { SectionSearch(title.lowercase(), { q -> NatDb.get(ctx).search(q, 200, -1, tag) }, onOpen) { finding = false }; return@Column }
                 var groups by remember(k) { mutableStateOf<List<Pair<String, Int>>?>(null) }
                 LaunchedEffect(k) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).tagGroups(tag) } }
                 val g = groups
                 if (g != null && g.isEmpty()) Text("Tus listas no traen contenido de esta sección.", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
                 LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
+                    item(key = "find") { Row(Modifier.padding(top = 6.dp)) { Pill("🔍 Buscar en " + title.lowercase(), false) { finding = true } } }
                     item(key = "all") { FetchRow("Todo", onOpen, ck = "tag:$tag:all") { NatDb.get(ctx).byTag(tag, 40) } }
                     item(key = "new") { FetchRow("Recién agregado", onOpen, ck = "tag:$tag:new") { NatDb.get(ctx).byAuto(NatDb.Auto("new"), 0, tag, 30) } }
                     items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "tag:$tag:a:${a.name}") { NatDb.get(ctx).byAuto(a, 0, tag, 30) } }
@@ -935,8 +944,9 @@ object Mem { val m = java.util.concurrent.ConcurrentHashMap<String, Any>(); @Vol
 fun <T> memo(key: String, empty: T, load: () -> T): T {
     val ctx = LocalContext.current
     // Al abrir la app se muestra al instante lo que había la última vez (guardado en el equipo) y se actualiza por detrás
-    var v by remember(key) { mutableStateOf((Mem.m[key] as T?) ?: (try { Snap.read(ctx, key) as T? } catch (_: Exception) { null }) ?: empty) }
+    var v by remember(key) { mutableStateOf((Mem.m[key] as T?) ?: (try { Snap.read(ctx, key)?.let { (x, fresh) -> if (fresh) Mem.m[key] = x; x } as T? } catch (_: Exception) { null }) ?: empty) }
     LaunchedEffect(key) {
+        // Guardado y vigente (las listas no han cambiado desde entonces): no se vuelve a pedir nada
         if (!Mem.m.containsKey(key)) {
             val r = withContext(Dispatchers.IO) { load() }
             // lo vacío no se guarda (p. ej. el Top 10 antes de tener la clave de TMDB)
@@ -978,20 +988,25 @@ object Snap {
             }
             else -> return
         }
+        o.put("at", System.currentTimeMillis())
         val f = file(ctx, key); val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(o.toString()); tmp.renameTo(f)
     }
-    fun read(ctx: android.content.Context, key: String): Any? {
+    /** (valor, vigente): vigente si se guardó después de la última carga de listas y hace menos de 12 horas */
+    fun read(ctx: android.content.Context, key: String): Pair<Any, Boolean>? {
         val f = file(ctx, key); if (!f.exists()) return null
         val o = JSONObject(f.readText())
-        return when (o.optString("t")) {
+        val at = o.optLong("at"); val dataAt = ctx.getSharedPreferences("nat", 0).getLong("dataAt", 0L)
+        val fresh = at > dataAt && System.currentTimeMillis() - at < 12 * 3600_000L
+        val v: Any = when (o.optString("t")) {
             "s" -> o.getString("v"); "i" -> o.getInt("v")
             "items" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { j2it(a.getJSONArray(it)) } }
             "si" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getInt(1) } } }
             "top" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> val t = p.getJSONArray(1)
                 j2it(p.getJSONArray(0)) to NatTmdb.Trend(t.getString(0), t.getString(1), t.getString(2), t.getString(3), t.optString(4)) } } }
             "tri" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> Triple(p.getInt(0), p.getString(1), p.getString(2)) } } }
-            else -> null
+            else -> return null
         }
+        return v to fresh
     }
 }
 
@@ -1199,5 +1214,137 @@ object NatHero {
                 NatTmdb.trending(ctx, false).take(15).mapNotNull { find(db, false, it) }.take(4) + NatTmdb.trending(ctx, true).take(15).mapNotNull { find(db, true, it) }.take(3)
         } catch (_: Exception) { emptyList() }
         return (trend + (db.latest(NatDb.MOVIE, 4) + db.latest(NatDb.SERIES, 3)).shuffled()).distinctBy { it.id }.take(7)
+    }
+}
+
+
+// ---------------- Buscador de cada sección (Películas, Series, Anime, Novelas…) ----------------
+@Composable
+private fun SectionSearch(what: String, search: (String) -> List<NatDb.Item>, onOpen: (NatDb.Item) -> Unit, onClose: () -> Unit) {
+    var q by rememberSaveable(what) { mutableStateOf("") }
+    var res by remember(what) { mutableStateOf<List<NatDb.Item>?>(null) }
+    val fr = remember { FocusRequester() }
+    BackHandler { onClose() }
+    LaunchedEffect(q) { if (q.trim().length < 2) { res = null; return@LaunchedEffect }; kotlinx.coroutines.delay(250); res = withContext(Dispatchers.IO) { search(q) } }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); try { fr.requestFocus() } catch (_: Exception) {} }
+    Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)) {
+            Pill("‹ Volver", false) { onClose() }
+            BasicTextField(q, { q = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 20.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.padding(start = 10.dp).weight(1f).focusRequester(fr).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(14.dp),
+                decorationBox = { inner -> if (q.isEmpty()) Text("Buscar en $what…", color = Color(0xFF8A8F98), fontSize = 20.sp); inner() })
+        }
+        val r = res
+        if (r != null && r.isEmpty()) Text("Sin resultados en $what.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(8.dp))
+        LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(r.orEmpty(), key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
+        }
+    }
+}
+
+// ---------------- Radio (directorio abierto radio-browser.info; cada emisora la transmite su dueño) ----------------
+private data class Station(val name: String, val url: String, val logo: String, val sub: String)
+private val RADIO_SCOPES = listOf("CO" to "Colombia", "MX" to "México", "AR" to "Argentina", "ES" to "España", "US" to "Estados Unidos", "VE" to "Venezuela",
+    "PE" to "Perú", "CL" to "Chile", "EC" to "Ecuador", "" to "Todo el mundo", "fav" to "★ Favoritas")
+private val RADIO_TAGS = listOf("" to "Todas", "news" to "Noticias", "salsa" to "Salsa", "vallenato" to "Vallenato", "reggaeton" to "Reggaetón", "tropical" to "Tropical",
+    "pop" to "Pop", "rock" to "Rock", "romantic" to "Románticas", "christian" to "Cristianas", "classical" to "Clásica", "jazz" to "Jazz")
+private object Radio {
+    private val HOSTS = listOf("https://de1.api.radio-browser.info", "https://de2.api.radio-browser.info", "https://fi1.api.radio-browser.info", "https://nl1.api.radio-browser.info")
+    fun load(scope: String, tag: String, q: String): List<Station> {
+        val qs = "/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=150" + (if (scope.isNotBlank()) "&countrycode=$scope" else "") +
+            (if (tag.isNotBlank()) "&tag=" + java.net.URLEncoder.encode(tag, "UTF-8") else "") + (if (q.isNotBlank()) "&name=" + java.net.URLEncoder.encode(q, "UTF-8") else "")
+        var err: Exception? = null
+        for (h in HOSTS) {
+            try {
+                val c = co.mivibra.tv.Net.open(h + qs, emptyMap(), 12000)
+                val a = try { JSONArray(co.mivibra.tv.Net.body(c).bufferedReader().readText()) } finally { c.disconnect() }
+                val seen = HashSet<String>(); val out = ArrayList<Station>()
+                for (i in 0 until a.length()) { val s = a.optJSONObject(i) ?: continue
+                    val name = s.optString("name").trim(); val url = s.optString("url_resolved").ifBlank { s.optString("url") }
+                    if (name.isBlank() || url.isBlank() || !seen.add(name.lowercase())) continue
+                    out.add(Station(name, url, s.optString("favicon"), listOf(s.optString("state"), s.optString("tags").split(',').take(2).joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · ")))
+                }
+                return out
+            } catch (e: Exception) { err = e }
+        }
+        throw err ?: Exception("sin conexión")
+    }
+    fun favs(ctx: android.content.Context): List<Station> = try { val a = JSONArray(ctx.getSharedPreferences("nat", 0).getString("radioFavs", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Station(o.optString("name"), o.optString("url"), o.optString("logo"), o.optString("sub")) } } } catch (_: Exception) { emptyList() }
+    fun toggleFav(ctx: android.content.Context, s: Station) {
+        val l = favs(ctx).toMutableList(); if (l.removeAll { it.url == s.url }.not()) l.add(0, s)
+        val a = JSONArray(); l.forEach { a.put(JSONObject().put("name", it.name).put("url", it.url).put("logo", it.logo).put("sub", it.sub)) }
+        ctx.getSharedPreferences("nat", 0).edit().putString("radioFavs", a.toString()).apply()
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun RadioScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var scope by rememberSaveable { mutableStateOf("CO") }
+    var tag by rememberSaveable { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf("") }
+    var list by remember { mutableStateOf<List<Station>?>(null) }
+    var err by remember { mutableStateOf("") }
+    var favTick by remember { mutableIntStateOf(0) }
+    val favs = remember(favTick) { Radio.favs(ctx).map { it.url }.toSet() }
+    BackHandler { onBack() }
+    LaunchedEffect(scope, tag, q, favTick) {
+        if (scope == "fav") { list = Radio.favs(ctx); err = ""; return@LaunchedEffect }
+        if (q.isNotEmpty()) kotlinx.coroutines.delay(400)
+        val ck = "radio:$scope|$tag|${q.trim()}"
+        (Mem.m[ck] as? List<Station>)?.let { list = it; return@LaunchedEffect }
+        list = null; err = ""
+        try { val r = withContext(Dispatchers.IO) { Radio.load(scope, tag, q.trim()) }; Mem.m[ck] = r; list = r } catch (e: Exception) { list = emptyList(); err = "No se pudo conectar con el directorio de radios." }
+    }
+    Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("‹ Volver", false) { onBack() }
+            Text("Radio", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp))
+        }
+        LazyRow(contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(RADIO_SCOPES, key = { "s" + it.first }) { (k, t) -> Pill(t, scope == k) { scope = k } }
+        }
+        if (scope != "fav") LazyRow(contentPadding = PaddingValues(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(RADIO_TAGS, key = { "t" + it.first }) { (k, t) -> Pill(t, tag == k) { tag = k } }
+        }
+        if (scope != "fav") BasicTextField(q, { q = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth().background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+            decorationBox = { inner -> if (q.isEmpty()) Text("Buscar emisora (ej. Caracol, Tropicana, La Mega)…", color = Color(0xFF8A8F98), fontSize = 18.sp); inner() })
+        val l = list
+        when {
+            l == null -> Text("Buscando emisoras…", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(8.dp))
+            l.isEmpty() -> Text(err.ifBlank { if (scope == "fav") "Aún no tienes emisoras favoritas: usa ☆ junto a cada emisora." else "No hay emisoras con ese filtro." }, color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(8.dp))
+            else -> LazyVerticalGrid(GridCells.Adaptive(250.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                itemsIndexed(l, key = { _, s -> s.url }) { i, s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(onClick = { play(ctx, l.map { x -> Triple(x.url, x.name, "Radio · " + x.sub) }, i, true, null) }, modifier = Modifier.weight(1f).height(72.dp),
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x2EFFFFFF)),
+                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f)) {
+                            Row(Modifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(50.dp).background(Color(0x22FFFFFF), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                    if (s.logo.startsWith("http")) AsyncImage(ImageRequest.Builder(ctx).data(s.logo).size(100, 100).build(), s.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                    else Text(s.name.take(1).uppercase(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                                }
+                                Column(Modifier.padding(start = 10.dp)) {
+                                    Text(s.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (s.sub.isNotBlank()) Text(s.sub, color = Color(0xFFA39C94), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        Pill(if (s.url in favs) "★" else "☆", s.url in favs) { Radio.toggleFav(ctx, s); favTick++ }
+                    }
+                }
+            }
+        }
     }
 }

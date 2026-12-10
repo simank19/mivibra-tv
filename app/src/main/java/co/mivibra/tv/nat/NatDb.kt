@@ -257,12 +257,12 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         db.beginTransaction()
         try { db.execSQL("DELETE FROM fts"); db.execSQL("INSERT INTO fts(docid, norm) SELECT rowid, norm FROM items"); db.setTransactionSuccessful() } finally { db.endTransaction() }
     }
-    fun search(q: String, limit: Int = 120, kind: Int = -1): List<Item> {
+    fun search(q: String, limit: Int = 120, kind: Int = -1, tag: Int = 0): List<Item> {
         val words = norm(q).split(' ').filter { it.isNotBlank() }.take(4)
         if (words.isEmpty()) return emptyList()
         // Cada palabra como comienzo de palabra ("bat" encuentra "Batman"); una tarjeta por título
         val match = words.joinToString(" ") { it.replace("\"", "") + "*" }
-        return cur("SELECT $COLS, MIN(ord) o FROM items WHERE rowid IN (SELECT docid FROM fts WHERE fts MATCH ?)$F" + (if (kind >= 0) " AND kind=$kind" else "") + " GROUP BY dk ORDER BY CASE WHEN norm LIKE ? THEN 0 ELSE 1 END, kind DESC, length(name) LIMIT $limit",
+        return cur("SELECT $COLS, MIN(ord) o FROM items WHERE rowid IN (SELECT docid FROM fts WHERE fts MATCH ?)$F" + (if (kind >= 0) " AND kind=$kind" else "") + (if (tag > 0) " AND kind IN (1,2) AND (tags & $tag)<>0" else "") + " GROUP BY dk ORDER BY CASE WHEN norm LIKE ? THEN 0 ELSE 1 END, kind DESC, length(name) LIMIT $limit",
             arrayOf(match, words.first() + "%"))
     }
     // ---------- Guía ----------
