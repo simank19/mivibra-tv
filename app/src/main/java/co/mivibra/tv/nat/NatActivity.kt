@@ -577,9 +577,11 @@ private fun open(ctx: android.content.Context, it: NatDb.Item, onSeries: (NatDb.
     if (it.kind == NatDb.LIVE) {
         // En vivo: la cola es la categoría (arriba/abajo cambia de canal en el reproductor)
         Thread {
-            val g = NatDb.get(ctx).byGroup(NatDb.LIVE, it.grp, 400)
+            val db = NatDb.get(ctx)
+            val g = db.byGroup(NatDb.LIVE, it.grp, 400).let { l -> if (l.any { x -> x.id == it.id }) l else listOf(it) + l }
             val idx = g.indexOfFirst { x -> x.id == it.id }.coerceAtLeast(0)
-            android.os.Handler(android.os.Looper.getMainLooper()).post { play(ctx, g.map { x -> Triple(x.url, x.name, x.grp) }, idx, true, null) }
+            val alts = try { db.liveAlts(it.grp) } catch (_: Exception) { emptyMap() }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { play(ctx, g.map { x -> Triple(x.url, x.name, x.grp) }, idx, true, null, alts = g.map { x -> alts[x.id].orEmpty() }) }
         }.start()
     }
 }
@@ -598,10 +600,12 @@ private fun resume(ctx: android.content.Context, it: NatDb.Item) {
     }.start()
 }
 
-private fun play(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean, item: NatDb.Item?, startMs: Long = 0) {
+private fun play(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean, item: NatDb.Item?, startMs: Long = 0, alts: List<List<String>> = emptyList()) {
     val arr = JSONArray()
-    q.forEach { (url, title, sub) ->
+    q.forEachIndexed { qi, (url, title, sub) ->
         val o = JSONObject().put("title", title).put("subtitle", sub).put("id", "nat:" + url.hashCode())
+        // Mismo canal en otras listas (sin la parte |User-Agent): si este enlace no abre, el reproductor prueba esos
+        alts.getOrNull(qi)?.map { a -> a.substringBefore('|') }?.filter { a -> a.startsWith("http") && a != url.substringBefore('|') }?.distinct()?.takeIf { a -> a.isNotEmpty() }?.let { a -> o.put("alts", JSONArray(a)) }
         // Portal MAC: el reproductor pide el enlace al momento (vence en minutos)
         if (url.startsWith("stk:")) { val stk = try { JSONObject(url.substring(4)) } catch (_: Exception) { null }; o.put("url", "stalker:" + url.hashCode()).put("stk", stk).put("ua", co.mivibra.tv.Stalker.UA) }
         else if (url.contains('|')) {

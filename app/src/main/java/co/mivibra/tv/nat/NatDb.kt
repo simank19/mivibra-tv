@@ -185,7 +185,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add((c.getString(0) ?: "") to c.getInt(1)); out
     }
     // Una tarjeta por título (GROUP BY dk): queda la primera fuente; las demás se ofrecen en la ficha
-    fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0, order: String = "") = cur("SELECT $COLS, MIN(ord) o, MAX(ord) n FROM items WHERE kind=? AND grp=?$F GROUP BY dk ORDER BY " + orderBy(order) + " LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
+    fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0, order: String = "") = cur("SELECT $COLS, MIN(ord + CASE WHEN logo='' THEN 100000000 ELSE 0 END) o, MAX(ord) n FROM items WHERE kind=? AND grp=?$F GROUP BY dk ORDER BY " + orderBy(order) + " LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
     /** Orden de la cuadrícula: lista, más recientes (año), recién agregadas, A-Z */
     private fun orderBy(o: String) = when (o) { "year" -> "substr(dk, -4) DESC, n DESC"; "new" -> "n DESC"; "az" -> "name COLLATE NOCASE"; else -> "o" }
     fun latest(kind: Int, limit: Int) = cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND logo<>''$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString()))
@@ -223,6 +223,14 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add(c.getString(0) to c.getInt(1)); out }
     fun byPlat(plat: String, kind: Int, limit: Int) = cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND plat=?$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString(), plat))
     /** Otras fuentes del mismo título (otra lista u otra calidad) */
+    /** Para cada canal de una categoría, los enlaces de los demás canales con el mismo nombre (otras listas): el reproductor los prueba si el primero no abre */
+    fun liveAlts(grp: String): Map<String, List<String>> {
+        val out = HashMap<String, ArrayList<String>>()
+        readableDatabase.rawQuery("SELECT a.id, b.url FROM items a JOIN items b ON b.kind=0 AND b.dk=a.dk AND b.id<>a.id WHERE a.kind=0 AND a.grp=? ORDER BY (b.logo='') , b.ord LIMIT 6000", arrayOf(grp)).use { c ->
+            while (c.moveToNext()) { val l = out.getOrPut(c.getString(0)) { ArrayList() }; if (l.size < 6) l.add(c.getString(1) ?: "") }
+        }
+        return out
+    }
     fun sources(it: Item): List<Item> = cur("SELECT $COLS FROM items WHERE kind=? AND dk=(SELECT dk FROM items WHERE id=?) ORDER BY ord LIMIT 12", arrayOf(it.kind.toString(), it.id))
     /** Índice del buscador: se rehace al terminar de cargar las listas */
     fun rebuildFts() {
