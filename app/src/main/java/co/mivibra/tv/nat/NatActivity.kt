@@ -442,6 +442,7 @@ private fun Backdrop(info: NatTmdb.Info?) {
 private fun Facts(info: NatTmdb.Info?, fallback: String) {
     val parts = listOfNotNull(info?.year?.ifBlank { null }, info?.rating?.takeIf { it > 0 }?.let { "★ " + String.format("%.1f", it) }, info?.genres?.ifBlank { null }, fallback.ifBlank { null })
     if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), color = Color(0xFFD6D9DC), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+    if (info == null && NatTmdb.key(LocalContext.current).isBlank()) Text("Para ver sinopsis, actores y fondos, agrega tu clave de TMDB en Ajustes de la app.", color = Color(0xFFFFB13D), fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
     if (!info?.overview.isNullOrBlank()) Text(info!!.overview, color = Color(0xFFC9CED6), fontSize = 16.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp).widthIn(max = 640.dp))
 }
 

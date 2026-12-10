@@ -60,14 +60,23 @@ object NatTmdb {
     fun info(ctx: Context, it: NatDb.Item): Info? {
         val k = key(ctx); if (k.isBlank() || it.kind == NatDb.LIVE) return null
         val db = NatDb.get(ctx)
-        db.meta("tm:" + it.id)?.let { c -> return if (c == "-") null else parse(JSONObject(c), it.kind) }
+        db.meta("tm:" + it.id)?.let { c ->
+            // "no encontrado" se vuelve a buscar al día siguiente (antes quedaba sin ficha para siempre)
+            if (c.startsWith("-")) { if (System.currentTimeMillis() - (c.drop(1).toLongOrNull() ?: 0L) < 86400_000L) return null } else return parse(JSONObject(c), it.kind)
+        }
         return try {
             val (t, y) = clean(it.name)
             val tv = it.kind == NatDb.SERIES
-            val q = "&query=" + java.net.URLEncoder.encode(t, "UTF-8") + (if (y.isNotBlank()) (if (tv) "&first_air_date_year=" else "&year=") + y else "")
-            val res = get(k, (if (tv) "/search/tv" else "/search/movie"), q).optJSONArray("results")
-            val hit = res?.optJSONObject(0)
-            db.setMeta("tm:" + it.id, hit?.toString() ?: "-")
+            val q = "&query=" + java.net.URLEncoder.encode(t, "UTF-8")
+            val yq = if (y.isNotBlank()) (if (tv) "&first_air_date_year=" else "&year=") + y else ""
+            // 1) con año  2) sin año  3) búsqueda general (títulos traducidos distinto)
+            var hit = get(k, if (tv) "/search/tv" else "/search/movie", q + yq).optJSONArray("results")?.optJSONObject(0)
+            if (hit == null && yq.isNotBlank()) hit = get(k, if (tv) "/search/tv" else "/search/movie", q).optJSONArray("results")?.optJSONObject(0)
+            if (hit == null) {
+                val r = get(k, "/search/multi", q).optJSONArray("results")
+                if (r != null) for (i in 0 until r.length()) { val o = r.optJSONObject(i) ?: continue; if (o.optString("media_type") == (if (tv) "tv" else "movie")) { hit = o; break } }
+            }
+            db.setMeta("tm:" + it.id, hit?.toString() ?: ("-" + System.currentTimeMillis()))
             hit?.let { h -> parse(h, it.kind) }
         } catch (_: Exception) { null }
     }
