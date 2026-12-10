@@ -174,7 +174,9 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add((c.getString(0) ?: "") to c.getInt(1)); out
     }
     // Una tarjeta por título (GROUP BY dk): queda la primera fuente; las demás se ofrecen en la ficha
-    fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind=? AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
+    fun byGroup(kind: Int, grp: String, limit: Int, offset: Int = 0, order: String = "") = cur("SELECT $COLS, MIN(ord) o, MAX(ord) n FROM items WHERE kind=? AND grp=?$F GROUP BY dk ORDER BY " + orderBy(order) + " LIMIT $limit OFFSET $offset", arrayOf(kind.toString(), grp))
+    /** Orden de la cuadrícula: lista, más recientes (año), recién agregadas, A-Z */
+    private fun orderBy(o: String) = when (o) { "year" -> "substr(dk, -4) DESC, n DESC"; "new" -> "n DESC"; "az" -> "name COLLATE NOCASE"; else -> "o" }
     fun latest(kind: Int, limit: Int) = cur("SELECT $COLS, MAX(ord) o FROM items WHERE kind=? AND logo<>''$F GROUP BY dk ORDER BY o DESC LIMIT $limit", arrayOf(kind.toString()))
     fun count(kind: Int): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM items WHERE kind=?$F", arrayOf(kind.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
     /** Sugerido: títulos con carátula al azar (cambia cada vez) */

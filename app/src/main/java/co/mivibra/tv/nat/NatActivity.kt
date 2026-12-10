@@ -370,7 +370,7 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
         item(key = "est") { FetchRow("De estreno", onOpen) { NatDb.get(ctx).estrenos(kind, 30) } }
         item(key = "new") { FetchRow("Recién agregadas", onOpen) { NatDb.get(ctx).latest(kind, 30) } }
-        items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }) { NatDb.get(ctx).byGroup(kind, name, 30) } }
+        items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }) { NatDb.get(ctx).byGroup(kind, name, 30, 0, "year") } }
     }
 }
 
@@ -378,12 +378,15 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
 private fun GroupGrid(kind: Int, grp: String, onOpen: (NatDb.Item) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var items by remember(grp) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
-    var limit by remember(grp) { mutableIntStateOf(120) }
-    LaunchedEffect(grp, limit) { items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(kind, grp, limit) } }
+    var order by remember(grp) { mutableStateOf("year") }
+    var limit by remember(grp, order) { mutableIntStateOf(120) }
+    LaunchedEffect(grp, limit, order) { items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(kind, grp, limit, 0, order) } }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
             Pill("‹ Volver", false) { onBack() }
-            Text(grp, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp))
+            Text(grp, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp, end = 16.dp))
+            // Filtro de orden: lo más reciente primero (por año), recién agregadas, A-Z o como viene la lista
+            if (kind != NatDb.LIVE) listOf("year" to "Más recientes", "new" to "Recién agregadas", "az" to "A-Z", "" to "Como viene").forEach { (k, t) -> Pill(t, order == k) { order = k } }
         }
         LazyVerticalGrid(GridCells.Adaptive(if (kind == NatDb.LIVE) 160.dp else 112.dp), Modifier.fillMaxSize(),
             contentPadding = PaddingValues(end = 30.dp, bottom = 60.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
