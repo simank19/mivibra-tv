@@ -1036,7 +1036,7 @@ private fun FilterChips(onGo: (String) -> Unit) {
 private fun Top10Row(tv: Boolean, onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
     val list = memo("top10:$tv", emptyList<Pair<NatDb.Item, NatTmdb.Trend>>()) { val db = NatDb.get(ctx)
-        NatTmdb.trending(ctx, tv).mapNotNull { t -> db.findTitle(if (tv) NatDb.SERIES else NatDb.MOVIE, t.title, t.year)?.let { it to t } }.distinctBy { it.first.id }.take(10) }
+        NatTmdb.trending(ctx, tv).mapNotNull { t -> NatHero.find(db, tv, t)?.let { it to t } }.distinctBy { it.first.id }.take(10) }
     if (list.isEmpty()) return
     Column(Modifier.padding(top = 16.dp)) {
         Text(if (tv) "Top 10 series de hoy" else "Top 10 películas de hoy", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
@@ -1124,20 +1124,18 @@ private fun ContinueRow() {
 
 /** Destacado del Inicio: primero lo que está en tendencia y tiene sinopsis, luego lo más nuevo */
 object NatHero {
+    /** Busca en tus listas un título en tendencia (por su nombre en español o el original) */
+    fun find(db: NatDb, tv: Boolean, t: NatTmdb.Trend): NatDb.Item? {
+        val k = if (tv) NatDb.SERIES else NatDb.MOVIE
+        return db.findTitle(k, t.title, t.year) ?: t.orig.takeIf { it.isNotBlank() && it != t.title }?.let { db.findTitle(k, it, t.year) }
+    }
+    /** Destacado: lo que está en tendencia hoy y tienes en tus listas; si no hay, lo más nuevo. Rápido: la sinopsis la pide cada diapositiva */
     fun picks(ctx: android.content.Context): List<NatDb.Item> {
         val db = NatDb.get(ctx)
-        val latest = (db.latest(NatDb.MOVIE, 10) + db.latest(NatDb.SERIES, 6)).shuffled()
-        if (NatTmdb.key(ctx).isBlank()) return latest.take(6)
         val trend = try {
-            (NatTmdb.trending(ctx, false).take(12).mapNotNull { t -> db.findTitle(NatDb.MOVIE, t.title, t.year) } +
-                NatTmdb.trending(ctx, true).take(8).mapNotNull { t -> db.findTitle(NatDb.SERIES, t.title, t.year) })
+            if (NatTmdb.key(ctx).isBlank()) emptyList() else
+                NatTmdb.trending(ctx, false).take(15).mapNotNull { find(db, false, it) }.take(4) + NatTmdb.trending(ctx, true).take(15).mapNotNull { find(db, true, it) }.take(3)
         } catch (_: Exception) { emptyList() }
-        val out = ArrayList<NatDb.Item>(); var tries = 0
-        for (it in (trend + latest).distinctBy { it.id }) {
-            if (out.size >= 6 || tries >= 16) break
-            tries++
-            if (NatTmdb.info(ctx, it)?.overview?.isNotBlank() == true) out.add(it)
-        }
-        return if (out.size >= 3) out else (out + latest).distinctBy { it.id }.take(6)
+        return (trend + (db.latest(NatDb.MOVIE, 4) + db.latest(NatDb.SERIES, 3)).shuffled()).distinctBy { it.id }.take(7)
     }
 }

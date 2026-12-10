@@ -10,7 +10,7 @@ object NatTmdb {
     data class Person(val name: String, val role: String, val photo: String)
 
     /** Lo más visto hoy en TMDB (título, año, fondo). Se guarda 6 horas */
-    data class Trend(val title: String, val year: String, val backdrop: String, val poster: String)
+    data class Trend(val title: String, val year: String, val backdrop: String, val poster: String, val orig: String = "")
     fun trending(ctx: Context, tv: Boolean): List<Trend> {
         val k = key(ctx); if (k.isBlank()) return emptyList()
         val db = NatDb.get(ctx); val ck = "trend:" + (if (tv) "tv" else "mv")
@@ -23,7 +23,8 @@ object NatTmdb {
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { h ->
             Trend(h.optString(if (tv) "name" else "title"), h.optString(if (tv) "first_air_date" else "release_date").take(4),
                 h.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w780" + it }.orEmpty(),
-                h.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w342" + it }.orEmpty())
+                h.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w342" + it }.orEmpty(),
+                h.optString(if (tv) "original_name" else "original_title"))
         }
     }
 
