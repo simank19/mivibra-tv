@@ -2251,7 +2251,7 @@
   function natPayload() {
     var P = S.prefs || {};   // las preferencias pueden cambiar después de arrancar (antes se mandaba la clave de TMDB vacía)
     var ls = (S.lists || []).filter(function (l) { return MV.listOn(l); }).map(function (l) { return { id: l.id, name: l.name, type: l.type || 'm3u', url: l.url || '', host: l.host || '', user: l.user || '', pass: l.pass || '', epg: l.epg || '', ua: l.ua || '' }; });
-    return { lists: ls, tmdb: P.tmdbKey || '', pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
+    return { lists: ls, tmdb: P.tmdbKey || '', ytKey: P.ytKey || '', streamKeys: P.streamKeys || {}, streamFavs: MV.load('streamFavs', { twitch: [], kick: [] }), pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
       accent: (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim(), base: (getComputedStyle(document.documentElement).getPropertyValue('--base') || '').trim(),
       profiles: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: p.pin || '', avatar: MV.avatarOf ? MV.avatarOf(p.avatar) : (p.avatar || '') }; }) };
   }

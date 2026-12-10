@@ -109,7 +109,7 @@ private val NAV = listOf(
     NavIt("tag:${Cls.KIDS}", "Infantil", Ic.kids), NavIt("tag:${Cls.DOCU}", "Docs", Ic.docu), NavIt("plat", "Plataformas", Ic.star),
     NavIt("4", "Buscar", Ic.search), NavIt("5", "Mi lista", Ic.heart),
     NavIt("radio", "Radio", Ic.radio), NavIt("adult", "+18", Ic.lock),
-    NavIt("web:nav|youtube", "YouTube", Ic.play), NavIt("web:openStreams|twitch", "Twitch", Ic.live), NavIt("web:openStreams|kick", "Kick", Ic.live),
+    NavIt("yt", "YouTube", Ic.play), NavIt("st:twitch", "Twitch", Ic.live), NavIt("st:kick", "Kick", Ic.live),
     NavIt("web:nav|browser", "Navegador", Ic.globe),
     NavIt("web:nav|music", "Música", Ic.music), NavIt("web:nav|podcast", "Podcast", Ic.podcast),
     NavIt("web:nav|games", "Juegos", Ic.games), NavIt("web:nav|settings", "Ajustes", Ic.gear))
@@ -192,7 +192,7 @@ private fun NatApp(onClose: () -> Unit) {
                             adult -> coll = "adult"
                             else -> { afterAdult = "adult"; askAdult = true }
                         }
-                        n.key.startsWith("tag:") || n.key == "plat" || n.key == "radio" -> coll = n.key
+                        n.key.startsWith("tag:") || n.key == "plat" || n.key == "radio" || n.key == "yt" || n.key.startsWith("st:") -> coll = n.key
                         else -> { coll = null; tab = n.key.toInt() }
                     } }, first = navFirst)
                 Column(Modifier.fillMaxSize().padding(start = 24.dp)) {
@@ -215,7 +215,7 @@ private fun NatApp(onClose: () -> Unit) {
                     remember(sig) { if (Mem.sig != sig) { Mem.m.clear(); Mem.sig = sig }; 0 }
                     key(ver, kv) {
                         val ck = coll
-                        if (ck == "adult") AdultScreen(onOpen = go, onBack = { coll = null }) else if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
+                        if (ck == "yt") YouTubeScreen(onBack = { coll = null }) else if (ck != null && ck.startsWith("st:")) StreamsScreen(ck.removePrefix("st:"), onBack = { coll = null }) else if (ck == "adult") AdultScreen(onOpen = go, onBack = { coll = null }) else if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
                                 when { k.startsWith("web:") -> openWeb(ctx, k.removePrefix("web:"), me.id); k.startsWith("tab:") -> { coll = null; tab = k.removePrefix("tab:").toInt() }; else -> coll = k } }) }
                             1 -> LiveScreen(onOpen = go)
@@ -1381,6 +1381,128 @@ private fun AdultScreen(onOpen: (NatDb.Item) -> Unit, onBack: () -> Unit) {
                     val label = (when (k) { NatDb.LIVE -> "En vivo"; NatDb.SERIES -> "Series"; else -> "Películas" }) + " · " + name + " · " + n
                     FetchRow(label, onOpen, ck = "adult:$k:$name") { NatDb.get(ctx).byAdult(k, name, 40) }
                 }
+            }
+        }
+    }
+}
+
+
+// ---------------- YouTube, Twitch y Kick (reproductores oficiales) ----------------
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun VidCard(v: NatStreams.Vid, live: Boolean, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    Surface(onClick = onClick, modifier = Modifier.width(240.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x2EFFFFFF)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(135.dp).background(Color(0xFF1A1C21))) {
+                if (v.thumb.startsWith("http")) AsyncImage(ImageRequest.Builder(ctx).data(v.thumb).size(480, 270).build(), v.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (live) Text("EN VIVO", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(8.dp).background(Color(0xFFE11D48), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+            Column(Modifier.padding(10.dp)) {
+                Text(v.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(v.sub, color = Color(0xFFA39C94), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamsScreen(tab: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val name = if (tab == "kick") "Kick" else "Twitch"
+    BackHandler { onBack() }
+    var es by rememberSaveable(tab) { mutableStateOf(true) }
+    var ch by rememberSaveable(tab) { mutableStateOf("") }
+    var favTick by remember { mutableIntStateOf(0) }
+    val favs = remember(tab, favTick) { NatStreams.favs(ctx, tab) }
+    var list by remember(tab) { mutableStateOf<List<NatStreams.Vid>?>(null) }
+    var err by remember(tab) { mutableStateOf("") }
+    val hasKey = remember(tab) { NatStreams.hasKey(ctx, tab) }
+    LaunchedEffect(tab, es) {
+        if (!hasKey) return@LaunchedEffect
+        val k = "st:$tab:$es"; (Mem.m[k] as? List<NatStreams.Vid>)?.let { list = it; return@LaunchedEffect }
+        list = null; err = ""
+        try { val r = withContext(Dispatchers.IO) { NatStreams.live(ctx, tab, es) }; Mem.m[k] = r; list = r } catch (e: Exception) { list = emptyList(); err = "$name respondió: " + (e.message ?: "error") }
+    }
+    val go: (String) -> Unit = { c -> val x = NatStreams.clean(c); if (x.isNotBlank()) { NatStreams.play(ctx, tab, x); favTick++ } }
+    Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("‹ Volver", false) { onBack() }
+            Text(name, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+            BasicTextField(ch, { ch = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { go(ch) }),
+                modifier = Modifier.weight(1f).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+                decorationBox = { inner -> if (ch.isEmpty()) Text("Escribe el nombre del canal de $name…", color = Color(0xFF8A8F98), fontSize = 18.sp); inner() })
+            Pill("Abrir", false) { go(ch) }
+        }
+        if (favs.isNotEmpty()) LazyRow(contentPadding = PaddingValues(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Text("Tus canales:", color = Color(0xFFA39C94), fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
+            items(favs, key = { "f$it" }) { f -> Pill(f, false) { go(f) } }
+        }
+        if (!hasKey) { Text("Para ver los canales que están en vivo ahora, el administrador debe poner las claves gratuitas de $name en Ajustes de la app. Mientras tanto puedes abrir cualquier canal escribiendo su nombre.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 14.dp)); return@Column }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+            Text("En vivo ahora", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp))
+            Pill("Español", es) { es = true }; Pill("Todos", !es) { es = false }
+        }
+        val l = list
+        when {
+            l == null -> Text("Buscando canales en vivo…", color = Color(0xFFB8BCC4), fontSize = 16.sp)
+            l.isEmpty() -> Text(err.ifBlank { "No hay canales en vivo con este filtro." }, color = Color(0xFFB8BCC4), fontSize = 16.sp)
+            else -> LazyVerticalGrid(GridCells.Adaptive(240.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(l, key = { _, v -> v.id }) { _, v -> VidCard(v, true) { go(v.id) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YouTubeScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    BackHandler { onBack() }
+    var q by rememberSaveable { mutableStateOf("") }
+    var sent by rememberSaveable { mutableStateOf("") }
+    var list by remember { mutableStateOf<List<NatStreams.Vid>?>(null) }
+    var err by remember { mutableStateOf("") }
+    val hasKey = remember { NatStreams.ytKey(ctx).isNotBlank() }
+    LaunchedEffect(sent) {
+        if (!hasKey) return@LaunchedEffect
+        val k = "yt:$sent"; (Mem.m[k] as? List<NatStreams.Vid>)?.let { list = it; return@LaunchedEffect }
+        list = null; err = ""
+        try { val r = withContext(Dispatchers.IO) { NatStreams.youtube(ctx, sent) }; Mem.m[k] = r; list = r } catch (e: Exception) { list = emptyList(); err = "YouTube respondió: " + (e.message ?: "error") }
+    }
+    Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("‹ Volver", false) { onBack() }
+            Text("YouTube", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+            BasicTextField(q, { q = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { sent = q.trim() }),
+                modifier = Modifier.weight(1f).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+                decorationBox = { inner -> if (q.isEmpty()) Text("Buscar en YouTube…", color = Color(0xFF8A8F98), fontSize = 18.sp); inner() })
+            Pill("Buscar", false) { sent = q.trim() }
+            if (sent.isNotEmpty()) Pill("Tendencias", false) { q = ""; sent = "" }
+        }
+        if (!hasKey) { Text("Para ver tendencias y buscar videos aquí, el administrador debe poner la clave de YouTube en Ajustes de la app.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 14.dp))
+            Row(Modifier.padding(top = 10.dp)) { Pill("Abrir la app de YouTube", false) { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} } }
+            return@Column }
+        Text(if (sent.isEmpty()) "Tendencias en Colombia" else "Resultados para «$sent»", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+        val l = list
+        when {
+            l == null -> Text("Cargando videos…", color = Color(0xFFB8BCC4), fontSize = 16.sp)
+            l.isEmpty() -> Text(err.ifBlank { "Sin resultados." }, color = Color(0xFFB8BCC4), fontSize = 16.sp)
+            else -> LazyVerticalGrid(GridCells.Adaptive(240.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(l, key = { _, v -> v.id }) { _, v -> VidCard(v, false) { NatStreams.play(ctx, "youtube", v.id) } }
             }
         }
     }

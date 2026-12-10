@@ -34,6 +34,11 @@ object NatLoader {
             e.putString("profiles", (o.optJSONArray("profiles") ?: JSONArray()).toString()); e.putString("pid", o.optString("pid"))
             e.putString("kidsGroups", (o.optJSONArray("kidsGroups") ?: JSONArray()).toString()); e.putString("adultPin", o.optString("adultPin"))
             e.putString("parentPin", o.optString("parentPin"))
+            // YouTube, Twitch y Kick: claves de la app y canales guardados (los de la app se suman a los de la TV)
+            e.putString("ytKey", o.optString("ytKey")); e.putString("streamKeys", (o.optJSONObject("streamKeys") ?: JSONObject()).toString())
+            o.optJSONObject("streamFavs")?.let { wf -> val cur = try { JSONObject(ctx.getSharedPreferences("nat", 0).getString("streamFavs", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+                for (t in listOf("twitch", "kick")) { val l = LinkedHashSet<String>(); cur.optJSONArray(t)?.let { a -> for (i in 0 until a.length()) l.add(a.optString(i)) }; wf.optJSONArray(t)?.let { a -> for (i in 0 until a.length()) l.add(a.optString(i).lowercase()) }; cur.put(t, JSONArray(l.filter { it.isNotBlank() }.take(30))) }
+                e.putString("streamFavs", cur.toString()) }
             e.putString("accent", o.optString("accent")); e.putString("base", o.optString("base"))
         } else e.putString("lists", json)
         e.apply()
