@@ -141,7 +141,9 @@
     mvEditor: function () { openFrame('muneco/'); },
     mvPlay: function (p) { p = p || 'vallas/'; if (MV.onlineMenu && MV.onlineHas(p)) MV.onlineMenu(p, function () { openFrame(p); }); else openFrame(p); },
     mvSoon: function () { MV.toast('Este deporte llega pronto', 3000); },
-    mvClose: function () { MV.mvFrame.close(); }
+    mvClose: function () { MV.mvFrame.close(); if (MV._mvNat) { MV._mvNat = false; if (MV.A && MV.A.backToNative) MV.A.backToNative(); } },
+    // Desde Movimiento de la versión de TV: abre el deporte directo y al cerrarlo vuelve allá
+    natMv: function (p) { MV._mvNat = true; MV.ACT.mvPlay(p); },
   });
   MV.on && MV.on('auth', function () { meta = null; if (uid()) loadMeta(); });
 

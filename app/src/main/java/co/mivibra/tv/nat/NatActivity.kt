@@ -1776,9 +1776,10 @@ private fun GamesScreen(pid: String, onBack: () -> Unit) {
         SearchHead("Juegos", "Buscar juego…", q, { q = it }, {}, onBack) {
             Pill("Mis juegos" + (if (all.isNotEmpty()) " · ${all.size}" else ""), tab == "mine") { tab = "mine" }
             Pill("MiVibra Games Store", tab == "store") { tab = "store" }
-            Pill("Movimiento", false) { openWeb(ctx, "nav|movimiento", pid) }
+            Pill("Movimiento", tab == "mov") { tab = "mov" }
         }
         if (tab == "store") { GameStore(pid, q); return@Column }
+        if (tab == "mov") { MoveGames(pid); return@Column }
         Row(Modifier.padding(bottom = 8.dp)) {
             Pill(if (scanning) "Buscando juegos…" else "⟳ Buscar juegos (memoria, USB, discos)", scanning) { if (!scanning) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natScan&&MV.ACT.natScan()"); scanning = true } }
             Pill("Emuladores, BIOS y mandos", false) { openWeb(ctx, "nav|games", pid) }
@@ -1960,3 +1961,36 @@ object NatFallback {
     }
 }
 private fun playNowPublic(ctx: android.content.Context, t: Triple<String, String, String>, item: NatDb.Item, alts: List<String>) = playNow(ctx, listOf(t), 0, false, item, 0, listOf(alts))
+
+
+// ---------------- MiVibra Movimiento: deportes con tu cuerpo (el celular hace de cámara o de mando) ----------------
+private val MOVE = listOf(
+    Triple("Baile", "Tus canciones", "baile/"), Triple("Carrera loca", "Poderes y trampas", "carrera/"), Triple("Tiro con arco", "Con viento", "arco/"),
+    Triple("Boxeo", "3 asaltos", "boxeo/"), Triple("200 m con vallas", "Hasta 4 corredores", "vallas/"), Triple("100 m planos", "Hasta 4 corredores", "planos/"),
+    Triple("Salto largo", "3 intentos", "salto/"), Triple("Fútbol", "Penales en el estadio", "futbol/"), Triple("Fútbol americano", "Reto del mariscal", "americano/"),
+    Triple("Béisbol", "Derby de batazos", "beisbol/"), Triple("Tenis", "En cancha", "tenis-cancha/"), Triple("Tenis de mesa", "Derecha y revés", "tenis/"),
+    Triple("Voleibol de playa", "2 contra 2", "voley/"), Triple("Bolos", "Contra MiVibra o hasta 4", "bolos/"), Triple("Golfito", "5 mundos, por turnos", "golf/"),
+    Triple("Dardos", "5 rondas", "dardos/"), Triple("Esquí", "Slalom", "esqui/"))
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun MoveGames(pid: String) {
+    val ctx = LocalContext.current
+    Text("Juega con tu cuerpo: el celular hace de cámara (el video nunca sale del teléfono) o de mando.", color = Color(0xFFC9CED6), fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
+    Row(Modifier.padding(bottom = 10.dp)) { Pill("Crear o editar mi avatar", false) { openWeb(ctx, "natMv|muneco/", pid) } }
+    LazyVerticalGrid(GridCells.Adaptive(220.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(MOVE.size, key = { MOVE[it].third }) { i -> val (n, d, p) = MOVE[i]
+            Surface(onClick = { openWeb(ctx, "natMv|$p", pid) }, modifier = Modifier.height(96.dp),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Color.hsv((i * 47f) % 360f, .55f, .45f), focusedContainerColor = Color.hsv((i * 47f) % 360f, .55f, .62f)),
+                border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
+                Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                    Text(n, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text(d, color = Color(0xDDFFFFFF), fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
