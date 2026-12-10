@@ -2036,8 +2036,8 @@ private fun EmuSettings(pid: String, onBack: () -> Unit) {
     val sys = remember(tick) { try { val a = JSONArray(prefs.getString("gameSys", "[]")); (0 until a.length()).map { a.getJSONObject(it) }.map { Triple(it.optString("id"), it.optString("name"), it.optString("eng")) } } catch (_: Exception) { emptyList() } }
     val engOver = remember { mutableStateMapOf<String, String>() }
     var psp by remember { mutableStateOf(prefs.getString("pspEngine", "").orEmpty()) }
-    val pads = remember(tick) { android.view.InputDevice.getDeviceIds().mapNotNull { android.view.InputDevice.getDevice(it) }
-        .filter { d -> (d.sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD || (d.sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK }
+    val pads = remember(tick) { android.view.InputDevice.getDeviceIds().toList().mapNotNull { id: Int -> android.view.InputDevice.getDevice(id) }
+        .filter { d: android.view.InputDevice -> (d.sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD || (d.sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK }
         .map { it.name }.distinct() }
     @Composable fun Sec(t: String, body: @Composable () -> Unit) {
         Column(Modifier.padding(bottom = 14.dp).fillMaxWidth().widthIn(max = 1000.dp).background(Color(0x14FFFFFF), RoundedCornerShape(18.dp)).padding(18.dp)) {
