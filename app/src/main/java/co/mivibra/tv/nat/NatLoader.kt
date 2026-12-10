@@ -32,7 +32,7 @@ object NatLoader {
     fun lists(ctx: Context): JSONArray = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
 
     /** Sube cuando cambia cómo se guardan los enlaces: obliga a leer las listas otra vez */
-    private const val FMT = "3"
+    private const val FMT = "4"
     fun needsLoad(ctx: Context): Boolean {
         val db = NatDb.get(ctx); val ls = lists(ctx)
         if (db.meta("fmt") != FMT) return true

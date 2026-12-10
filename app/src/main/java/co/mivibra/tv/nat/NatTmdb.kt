@@ -6,7 +6,22 @@ import org.json.JSONObject
 
 /** Ficha de TMDB (sinopsis, fondo, puntuación) para películas y series. Se guarda en la base: se pide una sola vez. */
 object NatTmdb {
-    data class Info(val title: String, val overview: String, val poster: String, val backdrop: String, val rating: Double, val year: String, val genres: String)
+    data class Info(val title: String, val overview: String, val poster: String, val backdrop: String, val rating: Double, val year: String, val genres: String, val id: Int = 0, val tv: Boolean = false)
+    data class Person(val name: String, val role: String, val photo: String)
+
+    /** Actores y actrices (los 12 principales). Se guarda: se pide una sola vez */
+    fun cast(ctx: Context, info: Info): List<Person> {
+        val k = key(ctx); if (k.isBlank() || info.id == 0) return emptyList()
+        val db = NatDb.get(ctx); val ck = "cast:" + (if (info.tv) "tv" else "mv") + info.id
+        val raw = db.meta(ck) ?: try {
+            val o = get(k, (if (info.tv) "/tv/" else "/movie/") + info.id + "/credits", "")
+            (o.optJSONArray("cast") ?: org.json.JSONArray()).toString().also { db.setMeta(ck, it) }
+        } catch (_: Exception) { return emptyList() }
+        val a = try { org.json.JSONArray(raw) } catch (_: Exception) { return emptyList() }
+        return (0 until minOf(12, a.length())).mapNotNull { a.optJSONObject(it) }.map {
+            Person(it.optString("name"), it.optString("character"), it.optString("profile_path").takeIf { p -> p.isNotBlank() && p != "null" }?.let { p -> IMG + "w185" + p }.orEmpty())
+        }
+    }
     private const val IMG = "https://image.tmdb.org/t/p/"
     private val GEN = mapOf(28 to "Acción", 12 to "Aventura", 16 to "Animación", 35 to "Comedia", 80 to "Crimen", 99 to "Documental", 18 to "Drama",
         10751 to "Familia", 14 to "Fantasía", 36 to "Historia", 27 to "Terror", 10402 to "Música", 9648 to "Misterio", 10749 to "Romance",
@@ -54,6 +69,6 @@ object NatTmdb {
             h.optString(if (kind == NatDb.SERIES) "name" else "title"), h.optString("overview"),
             h.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w342" + it }.orEmpty(),
             h.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }?.let { IMG + "w780" + it }.orEmpty(),
-            h.optDouble("vote_average", 0.0), date.take(4), gs.take(3).joinToString(" · "))
+            h.optDouble("vote_average", 0.0), date.take(4), gs.take(3).joinToString(" · "), h.optInt("id"), kind == NatDb.SERIES)
     }
 }

@@ -66,6 +66,11 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     }
     fun progressOf(id: String): Prog? = progress(200).firstOrNull { it.item.id == id }
 
+    // ---------- Calificación (1 a 5 estrellas, por perfil) ----------
+    fun rating(it: Item): Int = meta("rate:$pid:" + dkOf(it.id))?.toIntOrNull() ?: 0
+    fun rate(it: Item, stars: Int) = setMeta("rate:$pid:" + dkOf(it.id), stars.toString())
+    private fun dkOf(id: String): String = readableDatabase.rawQuery("SELECT dk FROM items WHERE id=?", arrayOf(id)).use { if (it.moveToFirst()) it.getString(0) ?: id else id }
+
     // ---------- Mi lista ----------
     fun isFav(id: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM favs WHERE pid=? AND id=?", arrayOf(pid, id)).use { it.moveToFirst() }
     fun toggleFav(it: Item): Boolean {
@@ -262,6 +267,12 @@ object Cls {
         val parts = g.split(';', ',').map { it.trim() }.filter { it.isNotBlank() }
         if (parts.size > 1) g = parts.firstOrNull { it.lowercase() !in SKIP } ?: parts.first()
         g = g.replace(Regex("^(?i)(vod|pel[ií]culas?|movies?|series)\\s*[-:»>]+\\s*"), "").trim()
+        // "DRAMA (DUAL AUDIO)" y "Drama" son la misma categoría; "*(2024) ENGLISH RELEASE*" → "Estrenos 2024 (inglés)"
+        Regex("(?i)\\(?(\\d{4})\\)?\\s*english release").find(g)?.let { return "Estrenos " + it.groupValues[1] + " (inglés)" }
+        g = g.replace(Regex("(?i)\\((dual audio|dual|latino|castellano|subtitulad[ao]s?|sub|esp|español|multi ?audio|hd|fhd|4k|1080p?|720p?)\\)"), "")
+            .replace(Regex("[*★☆•]+"), "").replace(Regex("\\s{2,}"), " ").trim(' ', '-', '|', ':')
+        // TODO EN MAYÚSCULAS → Primera en mayúscula
+        if (g.length > 3 && g == g.uppercase() && g.any { it.isLetter() }) g = g.lowercase().replaceFirstChar { it.uppercase() }
         TR[g.lowercase()]?.let { return it }
         return g.ifBlank { "Otros" }
     }

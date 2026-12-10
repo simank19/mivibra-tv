@@ -21,11 +21,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
 import java.text.SimpleDateFormat
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,7 +100,23 @@ object NatPlay {
 
 private val BG get() = NatTheme.base
 private val ACCENT get() = NatTheme.accent
-private val TABS = listOf("Inicio", "En vivo", "Películas", "Series", "Buscar", "Mi lista", "Más")
+private val TABS = listOf("Inicio", "En vivo", "Películas", "Series", "Buscar", "Mi lista")
+/** Barra lateral: todas las secciones (sin volver a la versión anterior) */
+private val NAV = listOf(
+    NavIt("0", "Inicio", Ic.home), NavIt("1", "En vivo", Ic.live), NavIt("2", "Películas", Ic.movie), NavIt("3", "Series", Ic.series),
+    NavIt("tag:${Cls.NOVELA}", "Novelas", Ic.novela), NavIt("tag:${Cls.ANIME}", "Anime", Ic.anime), NavIt("tag:${Cls.DORAMA}", "Doramas", Ic.dorama),
+    NavIt("tag:${Cls.KIDS}", "Infantil", Ic.kids), NavIt("tag:${Cls.DOCU}", "Docs", Ic.docu), NavIt("plat", "Plataformas", Ic.star),
+    NavIt("4", "Buscar", Ic.search), NavIt("5", "Mi lista", Ic.heart),
+    NavIt("web:nav|music", "Música", Ic.music), NavIt("web:nav|mangas", "Mangas", Ic.manga), NavIt("web:nav|podcast", "Podcast", Ic.podcast),
+    NavIt("web:nav|radio", "Radio", Ic.radio), NavIt("web:nav|games", "Juegos", Ic.games))
+
+/** Abre una sección de la app (Música, Juegos…) con el mismo perfil; al volver al Inicio regresa aquí */
+private fun openWeb(ctx: android.content.Context, k: String, pid: String) {
+    val act = k.substringBefore('|'); val arg = k.substringAfter('|', "")
+    NatActivity.webLite = true
+    val u = android.net.Uri.parse("mivibra://go?act=" + android.net.Uri.encode(act) + "&arg=" + android.net.Uri.encode(arg) + "&pid=" + android.net.Uri.encode(pid))
+    ctx.startActivity(Intent(Intent.ACTION_VIEW, u, ctx, co.mivibra.tv.MainActivity::class.java))
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -154,11 +172,16 @@ private fun NatApp(onClose: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = ACCENT, surface = BG, background = BG)) {
         Box(Modifier.fillMaxSize().background(BG).background(Brush.radialGradient(listOf(ACCENT.copy(alpha = .16f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(200f, 0f), radius = 1100f))) {
             Row(Modifier.fillMaxSize()) {
-                SideBar(tab, onTab = { tab = it }, onMore = { tab = 6 }, first = navFirst)
+                SideBar(NAV, sel = coll ?: tab.toString(), onPick = { n ->
+                    when {
+                        n.key.startsWith("web:") -> openWeb(ctx, n.key.removePrefix("web:"), me.id)   // Música, Juegos… de la app
+                        n.key.startsWith("tag:") || n.key == "plat" -> coll = n.key
+                        else -> { coll = null; tab = n.key.toInt() }
+                    } }, first = navFirst)
                 Column(Modifier.fillMaxSize().padding(start = 24.dp)) {
                     // Arriba: título de la sección, +18, actualizar, abrir así y el perfil con su foto
                     Row(Modifier.fillMaxWidth().padding(top = 18.dp, end = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(TABS[tab], color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                        Text(if (coll != null) "" else TABS.getOrElse(tab) { "" }, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
                         Spacer(Modifier.weight(1f))
                         if (!me.kids && Profiles.adultPin(ctx).isNotBlank()) RoundIc(Ic.lock, adult) { if (adult) adult = false else askAdult = true }
                         RoundIc(Ic.refresh) { reload(true) }
@@ -170,19 +193,18 @@ private fun NatApp(onClose: () -> Unit) {
                     // Un solo aviso corto (antes cada lista caída ocupaba una línea y tapaba todo)
                     if (errors.isNotEmpty() && loading.isBlank()) Text((if (errors.size == 1) errors[0] else "${errors.size} listas no respondieron") + " · se usa lo último guardado", color = Color(0xFFFFB13D), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     key(ver) {
-                        when (tab) {
+                        val ck = coll
+                        if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
                             0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k -> coll = k }) }
                             1 -> LiveScreen(onOpen = go)
                             2 -> KindScreen(NatDb.MOVIE, onOpen = go)
                             3 -> KindScreen(NatDb.SERIES, onOpen = go)
                             4 -> SearchScreen(onOpen = go)
-                            5 -> key(tick) { FavScreen(onOpen = go) }
-                            else -> MoreScreen(me.id, onFull = onClose)
+                            else -> key(tick) { FavScreen(onOpen = go) }
                         }
                     }
                 }
             }
-            coll?.let { k -> Box(Modifier.fillMaxSize().background(BG)) { CollectionScreen(k, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) } }
             detail?.let { DetailScreen(it, onClose = { detail = null }, onOpen = { x -> detail = null; go(x) }) }
             if (askAdult) PinDialog("PIN +18", Profiles.adultPin(ctx), onOk = { askAdult = false; adult = true }, onCancel = { askAdult = false })
             series?.let { SeriesScreen(it, onClose = { series = null }) }
@@ -291,37 +313,30 @@ private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
-    // Tarjeta como la de la app: imagen arriba y nombre + categoría abajo, dentro de un panel de vidrio
+    // Solo la carátula (como en las versiones anteriores); el nombre sale si no hay imagen o en los canales
     val live = it.kind == NatDb.LIVE
-    val w = if (live) 176.dp else 122.dp; val h = if (live) 99.dp else 183.dp
+    val w = if (live) 150.dp else 108.dp; val h = if (live) 84.dp else 162.dp
     val ctx = LocalContext.current
-    var foc by remember { mutableStateOf(false) }
-    // Sin carátula en la lista: se busca en TMDB (queda guardada)
     var img by remember(it.id) { mutableStateOf(it.logo) }
     if (img.isBlank() && !live) LaunchedEffect(it.id) { withContext(Dispatchers.IO) { NatTmdb.info(ctx, it) }?.poster?.takeIf { p -> p.isNotBlank() }?.let { p -> img = p } }
-    Surface(
-        onClick = { onOpen(it) },
-        modifier = Modifier.width(w).onFocusChanged { f -> foc = f.isFocused },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color(0x24FFFFFF)),
-        border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x21FFFFFF))),
-            focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
-    ) {
-        Column {
-            Box(Modifier.fillMaxWidth().height(h).background(if (live) Color(0xFF15161A) else Color(0xFF1A1C21))) {
-                Text(it.name, color = Color(0xFF8A8F98), fontSize = 13.sp, maxLines = 3, modifier = Modifier.align(Alignment.Center).padding(8.dp))
+    Column(Modifier.width(w)) {
+        Surface(
+            onClick = { onOpen(it) },
+            modifier = Modifier.size(w, h),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1A1C21), focusedContainerColor = Color(0xFF1A1C21)),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Text(it.name, color = Color(0xFF8A8F98), fontSize = 12.sp, maxLines = 3, modifier = Modifier.align(Alignment.Center).padding(6.dp))
                 if (img.isNotBlank()) AsyncImage(
-                    model = ImageRequest.Builder(ctx).data(img).size(if (live) 330 else 300, if (live) 186 else 450).crossfade(false).build(),
+                    model = ImageRequest.Builder(ctx).data(img).size(if (live) 300 else 220, if (live) 168 else 330).crossfade(false).build(),
                     contentDescription = it.name, contentScale = if (live) ContentScale.Fit else ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().then(if (live) Modifier.padding(16.dp) else Modifier))
-                if (foc) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(ACCENT))
-            }
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(it.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(it.grp, color = Color(0xFFA39C94), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    modifier = Modifier.fillMaxSize().then(if (live) Modifier.padding(12.dp) else Modifier))
             }
         }
+        if (live) Text(it.name, color = Color(0xFFD6D9DC), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -329,34 +344,36 @@ private fun Poster(it: NatDb.Item, onOpen: (NatDb.Item) -> Unit) {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
+    // Como la app: una fila de carátulas por categoría (estrenos y recién agregadas primero); «Ver todo» abre la cuadrícula
     val ctx = LocalContext.current
-    var groups by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
-    var sel by remember(kind) { mutableStateOf("") }
-    var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
-    var limit by remember(kind, sel) { mutableIntStateOf(120) }
-    LaunchedEffect(kind) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).groups(kind) }; if (sel.isEmpty()) sel = groups.firstOrNull()?.first.orEmpty() }
-    LaunchedEffect(kind, sel, limit) { if (sel.isNotEmpty()) items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(kind, sel, limit) } }
-    if (groups.isEmpty()) { Empty(); return }
-    val wide = LocalConfiguration.current.screenWidthDp >= 700
-    Row(Modifier.fillMaxSize().padding(start = if (wide) 30.dp else 10.dp, top = 8.dp)) {
-        LazyColumn(Modifier.width(if (wide) 260.dp else 130.dp).fillMaxHeight(), contentPadding = PaddingValues(bottom = 40.dp)) {
-            items(groups, key = { it.first }) { (g, n) ->
-                Surface(onClick = { sel = g }, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 4.dp),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = if (g == sel) Color(0x26FFFFFF) else Color.Transparent, contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(g, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(n.toString(), fontSize = 12.sp, color = Color(0xFF8A8F98))
-                    }
-                }
-            }
+    var groups by remember(kind) { mutableStateOf<List<Pair<String, Int>>?>(null) }
+    var all by remember(kind) { mutableStateOf<String?>(null) }
+    LaunchedEffect(kind) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).groups(kind) } }
+    val g = groups ?: return
+    if (g.isEmpty()) { Empty(); return }
+    val a = all
+    if (a != null) { BackHandler { all = null }; GroupGrid(kind, a, onOpen, onBack = { all = null }); return }
+    LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
+        item(key = "est") { FetchRow("De estreno", onOpen) { NatDb.get(ctx).estrenos(kind, 30) } }
+        item(key = "new") { FetchRow("Recién agregadas", onOpen) { NatDb.get(ctx).latest(kind, 30) } }
+        items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }) { NatDb.get(ctx).byGroup(kind, name, 30) } }
+    }
+}
+
+@Composable
+private fun GroupGrid(kind: Int, grp: String, onOpen: (NatDb.Item) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var items by remember(grp) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    var limit by remember(grp) { mutableIntStateOf(120) }
+    LaunchedEffect(grp, limit) { items = withContext(Dispatchers.IO) { NatDb.get(ctx).byGroup(kind, grp, limit) } }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+            Pill("‹ Volver", false) { onBack() }
+            Text(grp, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp))
         }
-        val live = kind == NatDb.LIVE
-        LazyVerticalGrid(GridCells.Adaptive(if (live) 180.dp else 126.dp), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 30.dp, bottom = 60.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyVerticalGrid(GridCells.Adaptive(if (kind == NatDb.LIVE) 160.dp else 112.dp), Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(end = 30.dp, bottom = 60.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             itemsIndexed(items, key = { _, it -> it.id }) { i, it ->
-                // Al acercarse al final se leen 120 más (nunca se carga la categoría entera)
                 if (i == items.size - 20 && items.size >= limit) LaunchedEffect(limit) { limit += 120 }
                 Poster(it, onOpen)
             }
@@ -382,7 +399,7 @@ private fun SearchScreen(onOpen: (NatDb.Item) -> Unit) {
             modifier = Modifier.fillMaxWidth().background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(16.dp),
             decorationBox = { inner -> if (q.isEmpty()) Text("Busca películas, series o canales…", color = Color(0xFF8A8F98), fontSize = 22.sp); inner() })
         Spacer(Modifier.height(14.dp))
-        LazyVerticalGrid(GridCells.Adaptive(126.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+        LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(res, key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
         }
@@ -433,6 +450,7 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit, onOpen: (NatDb.Item
     LaunchedEffect(m.id) { kotlinx.coroutines.delay(50); try { first.requestFocus() } catch (_: Exception) {} }
     Box(Modifier.fillMaxSize()) {
         Backdrop(info)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 40.dp), verticalAlignment = Alignment.Top) {
             val poster = info?.poster?.ifBlank { null } ?: m.logo
             if (poster.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(poster).size(342, 513).build(), m.name, Modifier.size(170.dp, 255.dp), contentScale = ContentScale.Crop)
@@ -446,6 +464,7 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit, onOpen: (NatDb.Item
                         Pill("Desde el inicio", false) { play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }
                     } else Pill("▶ Reproducir", true, Modifier.focusRequester(first)) { play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }
                     FavPill(m)
+                    RatePill(m)
                     Pill("Volver", false) { onClose() }
                 }
                 // Tráiler (abre la app de YouTube oficial con la búsqueda) y parecidos
@@ -464,9 +483,11 @@ private fun DetailScreen(m: NatDb.Item, onClose: () -> Unit, onOpen: (NatDb.Item
                 }
             }
         }
-        // Parecidos (misma categoría) abajo
-        Box(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 8.dp).fillMaxWidth()) {
+        // Actores y actrices, y parecidos (misma categoría)
+        Column(Modifier.padding(start = 48.dp, bottom = 30.dp)) {
+            info?.let { CastRow(it) }
             FetchRow("Parecidos", onOpen) { NatDb.get(ctx).similar(m) }
+        }
         }
     }
 }
@@ -494,7 +515,9 @@ private fun SeriesScreen(s: NatDb.Item, onClose: () -> Unit) {
                 Text(info?.title?.ifBlank { null } ?: s.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
                 Facts(info?.let { i -> i.copy(overview = i.overview.take(260)) }, "")
                 Spacer(Modifier.height(10.dp))
-                Row { FavPill(s); Pill("Volver", false) { onClose() } }
+                Row { FavPill(s); RatePill(s) }
+                Pill("Volver", false) { onClose() }
+                info?.let { CastRow(it) }
             }
             Column(Modifier.fillMaxSize().padding(start = 30.dp)) {
                 val list = eps
@@ -747,7 +770,7 @@ private fun FavScreen(onOpen: (NatDb.Item) -> Unit) {
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
     LaunchedEffect(Unit) { items = withContext(Dispatchers.IO) { NatDb.get(ctx).favs() } }
     if (items.isEmpty()) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Todavía no tienes nada en Mi lista. En la ficha de una película o serie toca «+ Mi lista».", color = Color(0xFFB8BCC4), fontSize = 18.sp) }; return }
-    LazyVerticalGrid(GridCells.Adaptive(126.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
+    LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(items, key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
     }
@@ -786,7 +809,7 @@ private fun ExploreChips(onExplore: (String) -> Unit) {
 private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (String) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val title = exploreName(k)
-    Column(Modifier.fillMaxSize().padding(start = 40.dp, top = 22.dp)) {
+    Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Pill("‹ Volver", false) { onBack() }
             Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp))
@@ -838,7 +861,7 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
 
 /** Fila con título que se llena desde la base solo cuando aparece en pantalla */
 @Composable
-private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, load: () -> List<NatDb.Item>) {
+private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, onAll: (() -> Unit)? = null, load: () -> List<NatDb.Item>) {
     var items by remember(title) { mutableStateOf<List<NatDb.Item>>(emptyList()) }
     LaunchedEffect(title) { items = withContext(Dispatchers.IO) { load() } }
     if (items.isEmpty()) return
@@ -846,52 +869,45 @@ private fun FetchRow(title: String, onOpen: (NatDb.Item) -> Unit, load: () -> Li
         Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { Poster(it, onOpen) }
+            if (onAll != null && items.size >= 30) item(key = "all") { Pill("Ver todo ›", false) { onAll() } }
         }
     }
 }
 
 
-// ---------------- Más: el resto de la app (se abre la sección y al volver al Inicio regresa aquí) ----------------
-private val MORE = listOf(
-    Triple("nav|music", "Música", "Canciones, álbumes y tus listas"), Triple("nav|mangas", "Mangas", "Mangas, manhwas y cómics"),
-    Triple("navAudiobooks|", "Audiolibros", "Para escuchar"), Triple("nav|podcast", "Podcast", "Programas y episodios"), Triple("nav|radio", "Radio", "Emisoras en vivo"),
-    Triple("nav|games", "Juegos", "MiVibra Games Store y consolas"), Triple("nav|cursos", "Cursos", "Aprende algo nuevo"),
-    Triple("openStreams|twitch", "Twitch", "Transmisiones en vivo"), Triple("openStreams|kick", "Kick", "Transmisiones en vivo"),
-    Triple("nav|telegram", "Telegram", "Tus canales"), Triple("nav|party", "Fiesta", "Ver juntos"), Triple("nav|browser", "Navegador", "Páginas web"),
-    Triple("nav|settings", "Ajustes", "Listas, cuenta y preferencias"))
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+
+// ---------------- Calificar (1 a 5 estrellas, por perfil) ----------------
 @Composable
-private fun MoreScreen(pid: String, onFull: () -> Unit) {
+private fun RatePill(it: NatDb.Item) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var stars by remember(it.id) { mutableIntStateOf(0) }
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(it.id) { stars = withContext(Dispatchers.IO) { NatDb.get(ctx).rating(it) } }
+    if (!open) Pill(if (stars > 0) "★".repeat(stars) else "☆ Calificar", stars > 0) { open = true }
+    else Row {
+        (1..5).forEach { n -> Pill(if (n <= stars) "★" else "☆", n <= stars) { stars = n; open = false; scope.launch { withContext(Dispatchers.IO) { NatDb.get(ctx).rate(it, n) } } } }
+    }
+}
+
+// ---------------- Actores y actrices (TMDB) ----------------
+@Composable
+private fun CastRow(info: NatTmdb.Info) {
     val ctx = LocalContext.current
-    LazyVerticalGrid(GridCells.Adaptive(230.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, end = 30.dp, bottom = 60.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        itemsIndexed(MORE, key = { _, it -> it.first }) { _, (k, t, sub) ->
-            var foc by remember { mutableStateOf(false) }
-            Surface(onClick = {
-                    val act = k.substringBefore('|'); val arg = k.substringAfter('|')
-                    NatActivity.webLite = true
-                    val u = android.net.Uri.parse("mivibra://go?act=" + android.net.Uri.encode(act) + "&arg=" + android.net.Uri.encode(arg) + "&pid=" + android.net.Uri.encode(pid))
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, u, ctx, co.mivibra.tv.MainActivity::class.java))
-                }, modifier = Modifier.height(96.dp).onFocusChanged { foc = it.isFocused },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
-                colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x12FFFFFF), focusedContainerColor = Color.White),
-                border = ClickableSurfaceDefaults.border(border = Border(androidx.compose.foundation.BorderStroke(1.dp, Color(0x21FFFFFF)))),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
-                Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.Center) {
-                    Text(t, color = if (foc) Color.Black else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                    Text(sub, color = if (foc) Color(0xFF444444) else Color(0xFFA39C94), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        item(key = "full") {
-            Surface(onClick = { NatActivity.webLite = false; onFull() }, modifier = Modifier.height(96.dp),
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
-                colors = ClickableSurfaceDefaults.colors(containerColor = ACCENT.copy(alpha = .22f), focusedContainerColor = ACCENT),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)) {
-                Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.Center) {
-                    Text("App completa", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                    Text("Abrir la versión normal", color = Color(0xFFE6E1DC), fontSize = 13.sp)
+    var people by remember(info.id) { mutableStateOf<List<NatTmdb.Person>>(emptyList()) }
+    LaunchedEffect(info.id) { people = withContext(Dispatchers.IO) { NatTmdb.cast(ctx, info) } }
+    if (people.isEmpty()) return
+    Column(Modifier.padding(top = 14.dp)) {
+        Text("Actores y actrices", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 30.dp)) {
+            items(people) { p ->
+                Column(Modifier.width(92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(76.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF1A1C21)), contentAlignment = Alignment.Center) {
+                        if (p.photo.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(p.photo).size(185, 185).build(), p.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Text(p.name.take(1), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                    }
+                    Text(p.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    Text(p.role, color = Color(0xFFA39C94), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

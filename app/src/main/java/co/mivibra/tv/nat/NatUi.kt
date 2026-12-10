@@ -70,6 +70,17 @@ object Ic {
     val info = v("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z M12 11v6 M12 7.6v.2")
     val play = v("M7 4l13 8-13 8z", fill = true)
     val refresh = v("M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7")
+    val music = v("M9 18V5l12-2v13 M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z M21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z")
+    val games = v("M6 11h4M8 9v4M15 12h.01M18 10h.01 M17.3 5H6.7a4 4 0 0 0-3.96 3.44l-.8 5.6A3 3 0 0 0 4.9 17.5c.9 0 1.7-.5 2.1-1.3L8 14h8l1 2.2c.4.8 1.2 1.3 2.1 1.3a3 3 0 0 0 2.96-3.46l-.8-5.6A4 4 0 0 0 17.3 5z")
+    val anime = v("M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z")
+    val novela = v("M4 5h16v10H8l-4 4z M8 9h8M8 12h5")
+    val dorama = v("M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1")
+    val kids = v("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z M8 14s1.5 2 4 2 4-2 4-2 M9 9h.01M15 9h.01")
+    val docu = v("M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z M8 4v16")
+    val radio = v("M4 9h16v11H4z M8 9l9-5 M8 14h.01M8 17h.01 M17 15.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0z")
+    val manga = v("M4 5h7v14H4z M13 5h7v14h-7z")
+    val podcast = v("M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v1a7 7 0 0 1-14 0v-1 M12 18v4")
+    val star = v("M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z")
     val lock = v("M7 11V8a5 5 0 0 1 10 0v3 M6 11h12v9H6z")
     val logo = v("M24 3L42.19 13.5V34.5L24 45L5.81 34.5V13.5Z M24 17.8V10.8 M29.37 20.9L35.43 17.4 M29.37 27.1L35.43 30.6 M24 30.2V37.2 M18.63 27.1L12.57 30.6 M18.63 20.9L12.57 17.4", vp = 48f)
 }
@@ -88,20 +99,36 @@ fun avatarModel(a: String): Any? = when {
 }
 
 // ---------------- Barra lateral (igual que la app: ícono por sección) ----------------
+/** Botón de la barra lateral: ícono, nombre y a dónde lleva */
+class NavIt(val key: String, val label: String, val ic: ImageVector)
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun SideBar(tab: Int, onTab: (Int) -> Unit, onMore: () -> Unit, first: androidx.compose.ui.focus.FocusRequester) {
-    val items = listOf(Ic.home, Ic.live, Ic.movie, Ic.series, Ic.search, Ic.heart)
-    Column(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 16.dp).width(68.dp).fillMaxHeight()
-        .clip(RoundedCornerShape(34.dp)).background(NatTheme.glass).border(1.dp, NatTheme.line, RoundedCornerShape(34.dp)),
+fun SideBar(items: List<NavIt>, sel: String, onPick: (NavIt) -> Unit, first: androidx.compose.ui.focus.FocusRequester) {
+    Column(Modifier.padding(start = 14.dp, top = 14.dp, bottom = 14.dp).width(78.dp).fillMaxHeight()
+        .clip(RoundedCornerShape(34.dp)).background(NatTheme.glass).border(1.dp, NatTheme.line, RoundedCornerShape(34.dp))
+        .verticalScroll(androidx.compose.foundation.rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(16.dp))
-        Icon2(Ic.logo, NatTheme.accent, 34)
-        Spacer(Modifier.height(18.dp))
-        items.forEachIndexed { i, ic -> SideBtn(ic, tab == i, if (i == 0) Modifier.focusRequester(first) else Modifier) { onTab(i) } }
-        Spacer(Modifier.weight(1f))
-        SideBtn(Ic.globe, false) { onMore() }
         Spacer(Modifier.height(14.dp))
+        Icon2(Ic.logo, NatTheme.accent, 30)
+        Spacer(Modifier.height(10.dp))
+        items.forEachIndexed { i, it -> SideItem(it, sel == it.key, if (i == 0) Modifier.focusRequester(first) else Modifier) { onPick(it) } }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SideItem(it: NavIt, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    var foc by remember { mutableStateOf(false) }
+    Surface(onClick = onClick, modifier = modifier.padding(vertical = 2.dp).width(66.dp).onFocusChanged { f -> foc = f.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = if (on) NatTheme.accent.copy(alpha = .22f) else Color.Transparent, focusedContainerColor = NatTheme.accent),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon2(it.ic, if (foc) Color.Black else if (on) NatTheme.accent else NatTheme.text, 20)
+            Text(it.label, color = if (foc) Color.Black else if (on) NatTheme.accent else Color(0xCCFFFFFF), fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+        }
     }
 }
 
