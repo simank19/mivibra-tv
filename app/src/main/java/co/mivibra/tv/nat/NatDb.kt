@@ -14,6 +14,17 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     // Lectura y escritura a la vez (antes, mientras cargaba una lista, las pantallas esperaban y se sentía lento)
     init { setWriteAheadLoggingEnabled(true) }
     companion object {
+        val AUTO = listOf(
+            Auto("Acción", listOf("accion", "action")), Auto("Comedia", listOf("comedi", "comedy")), Auto("Terror", listOf("terror", "horror", "miedo")),
+            Auto("Drama", listOf("drama")), Auto("Suspenso", listOf("suspens", "thriller", "misterio")), Auto("Ciencia ficción", listOf("ficcion", "sci-fi", "scifi")),
+            Auto("Romance", listOf("romanc", "romant", "amor")), Auto("Animación", listOf("animac", "animad", "animation")), Auto("Familia", listOf("famil")),
+            Auto("Aventura", listOf("aventur", "adventure")), Auto("Fantasía", listOf("fantas")), Auto("Crimen y policiacas", listOf("crimen", "crime", "policia", "mafia")),
+            Auto("Bélicas", listOf("belic", "guerra", "war ")), Auto("Navidad", listOf("navid", "christmas", "xmas")), Auto("Superhéroes", listOf("marvel", "dc comics", "superhero", "superheroe")),
+            Auto("Musicales y conciertos", listOf("musical", "concierto", "concert")), Auto("Deportes", listOf("deport", "sport", "futbol", "boxeo")),
+            Auto("En 4K", listOf("4k", "uhd", "2160")), Auto("Clásicos", listOf("clasic", "classic")), Auto("Latino", listOf("latino")),
+            Auto("Lo de este año", from = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR), to = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)),
+            Auto("Años 2010", from = 2010, to = 2019), Auto("Años 2000", from = 2000, to = 2009), Auto("Años 90", from = 1990, to = 1999), Auto("Años 80", from = 1980, to = 1989), Auto("Antes de los 80", from = 1900, to = 1979))
+
         @Volatile private var inst: NatDb? = null
         fun get(ctx: Context): NatDb = inst ?: synchronized(this) { inst ?: NatDb(ctx.applicationContext).also { inst = it } }
         const val LIVE = 0; const val MOVIE = 1; const val SERIES = 2
@@ -197,6 +208,16 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     fun byTag(tag: Int, limit: Int, offset: Int = 0) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0$F GROUP BY dk ORDER BY o LIMIT $limit OFFSET $offset", arrayOf())
     fun tagGroups(tag: Int): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT grp, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0$F GROUP BY grp ORDER BY n DESC LIMIT 30", null).use { c ->
         val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add((c.getString(0) ?: "") to c.getInt(1)); out }
+    /** Categorías automáticas: por palabras en el nombre o la categoría de la lista, o por década del año */
+    data class Auto(val name: String, val pats: List<String> = emptyList(), val from: Int = 0, val to: Int = 0)
+    /** kind (1 películas, 2 series) o tag (anime, doramas…): uno de los dos */
+    fun byAuto(a: Auto, kind: Int, tag: Int, limit: Int): List<Item> {
+        val where = StringBuilder(if (tag > 0) "kind IN (1,2) AND (tags & $tag)<>0" else "kind=$kind")
+        val args = ArrayList<String>()
+        if (a.pats.isNotEmpty()) { where.append(" AND (" + a.pats.joinToString(" OR ") { "lower(grp) LIKE ? OR norm LIKE ?" } + ")"); a.pats.forEach { args.add("%$it%"); args.add("%$it%") } }
+        if (a.from > 0) { where.append(" AND substr(dk, -4) GLOB '[12][0-9][0-9][0-9]' AND CAST(substr(dk, -4) AS INTEGER) BETWEEN ${a.from} AND ${a.to}") }
+        return cur("SELECT $COLS, MIN(ord) o, MAX(ord) n FROM items WHERE $where AND logo<>''$F GROUP BY dk ORDER BY n DESC LIMIT $limit", args.toTypedArray())
+    }
     fun byTagGroup(tag: Int, grp: String, limit: Int) = cur("SELECT $COLS, MIN(ord) o FROM items WHERE kind IN (1,2) AND (tags & $tag)<>0 AND grp=?$F GROUP BY dk ORDER BY o LIMIT $limit", arrayOf(grp))
     fun platforms(): List<Pair<String, Int>> = readableDatabase.rawQuery("SELECT plat, COUNT(DISTINCT dk) n FROM items WHERE kind IN (1,2) AND plat<>''$F GROUP BY plat ORDER BY n DESC", null).use { c ->
         val out = ArrayList<Pair<String, Int>>(); while (c.moveToNext()) out.add(c.getString(0) to c.getInt(1)); out }

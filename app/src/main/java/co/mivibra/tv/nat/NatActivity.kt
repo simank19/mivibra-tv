@@ -372,6 +372,8 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
         item(key = "est") { FetchRow("De estreno", onOpen, ck = "k$kind:est") { NatDb.get(ctx).estrenos(kind, 30) } }
         item(key = "new") { FetchRow("Recién agregadas", onOpen, ck = "k$kind:new") { NatDb.get(ctx).latest(kind, 30) } }
+        // Categorías automáticas (géneros y décadas) antes de las de la lista; las vacías no se muestran
+        items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "k$kind:a:${a.name}") { NatDb.get(ctx).byAuto(a, kind, 0, 30) } }
         items(g, key = { it.first }) { (name, n) -> FetchRow("$name · $n", onOpen, onAll = { all = name }, ck = "k$kind:g:$name") { NatDb.get(ctx).byGroup(kind, name, 30, 0, "year") } }
     }
 }
@@ -892,6 +894,8 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
                 if (g != null && g.isEmpty()) Text("Tus listas no traen contenido de esta sección.", color = Color(0xFFB8BCC4), fontSize = 17.sp, modifier = Modifier.padding(top = 30.dp))
                 LazyColumn(contentPadding = PaddingValues(bottom = 60.dp)) {
                     item(key = "all") { FetchRow("Todo", onOpen, ck = "tag:$tag:all") { NatDb.get(ctx).byTag(tag, 40) } }
+                    item(key = "new") { FetchRow("Recién agregado", onOpen, ck = "tag:$tag:new") { NatDb.get(ctx).byAuto(NatDb.Auto("new"), 0, tag, 30) } }
+                    items(NatDb.AUTO, key = { "auto:" + it.name }) { a -> FetchRow(a.name, onOpen, ck = "tag:$tag:a:${a.name}") { NatDb.get(ctx).byAuto(a, 0, tag, 30) } }
                     items(g.orEmpty(), key = { it.first }) { (name, _) -> FetchRow(name, onOpen, ck = "tag:$tag:$name") { NatDb.get(ctx).byTagGroup(tag, name, 40) } }
                 }
             }

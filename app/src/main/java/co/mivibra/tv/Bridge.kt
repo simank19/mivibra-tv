@@ -582,7 +582,12 @@ class Bridge(private val a: MainActivity) {
     /** Canal en vivo del Inicio con el reproductor nativo encima del recuadro (coordenadas en px CSS). */
     @JavascriptInterface
     fun previewShow(url: String, ua: String, ref: String, x: Double, y: Double, w: Double, h: Double, cssW: Double, radius: Double, mute: Boolean) {
-        a.runOnUiThread { a.preview.show(url, ua, ref, x, y, w, h, cssW, radius, mute) }
+        // Con la versión de TV abierta (o la app atrás) no se abre la vista previa: en cuentas de una sola conexión
+        // el canal que sonaba escondido detrás ocupaba la conexión y ningún canal cargaba
+        a.runOnUiThread {
+            if (co.mivibra.tv.nat.NatActivity.open || !a.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@runOnUiThread
+            a.preview.show(url, ua, ref, x, y, w, h, cssW, radius, mute)
+        }
     }
     @JavascriptInterface
     fun previewMove(x: Double, y: Double, w: Double, h: Double, cssW: Double, visible: Boolean) { a.runOnUiThread { a.preview.move(x, y, w, h, cssW, visible) } }
