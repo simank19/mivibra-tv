@@ -68,6 +68,7 @@ object Ic {
     val heart = v("M12 20s-7-4.4-9.3-9A5 5 0 0 1 12 5.4 5 5 0 0 1 21.3 11C19 15.6 12 20 12 20z")
     val globe = v("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18")
     val plus = v("M12 5v14M5 12h14")
+    val check = v("M5 12.5l4.5 4.5L19 7")
     val info = v("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z M12 11v6 M12 7.6v.2")
     val play = v("M7 4l13 8-13 8z", fill = true)
     val refresh = v("M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7")
@@ -210,7 +211,11 @@ fun Hero(picks: List<NatDb.Item>, onOpen: (NatDb.Item) -> Unit, onPlay: (NatDb.I
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     WhiteBtn(if (it.kind == NatDb.SERIES) "Ver episodios" else "Reproducir") { if (it.kind == NatDb.SERIES) onOpen(it) else onPlay(it) }
                     Spacer(Modifier.width(4.dp))
-                    RoundIc(Ic.plus) { NatDb.get(ctx).toggleFav(it); NatPlay.tick.intValue++ }
+                    // Mi lista: el botón cambia a ✓ y avisa
+                    var fav by remember(it.id) { mutableStateOf(false) }
+                    LaunchedEffect(it.id) { fav = withContext(Dispatchers.IO) { NatDb.get(ctx).isFav(it.id) } }
+                    RoundIc(if (fav) Ic.check else Ic.plus, fav) { fav = NatDb.get(ctx).toggleFav(it); NatPlay.tick.intValue++
+                        android.widget.Toast.makeText(ctx, if (fav) "Agregado a Mi lista" else "Quitado de Mi lista", android.widget.Toast.LENGTH_SHORT).show() }
                     RoundIc(Ic.info) { onOpen(it) }
                     // Cambiar de destacado con el control (izquierda/derecha llevan a estos botones)
                     if (picks.size > 1) { Spacer(Modifier.width(14.dp)); RoundIc(Ic.prev) { i = (i - 1 + picks.size) % picks.size }; RoundIc(Ic.next) { i = (i + 1) % picks.size } }

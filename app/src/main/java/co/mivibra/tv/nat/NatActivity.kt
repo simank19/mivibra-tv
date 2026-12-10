@@ -159,7 +159,8 @@ private fun NatApp(onClose: () -> Unit) {
         }
     }
     // Categorías automáticas: se marcan una vez por título en segundo plano; al terminar aparecen las filas
-    LaunchedEffect(ver) { val n = withContext(Dispatchers.IO) { try { NatDb.get(ctx).ensureGen() } catch (_: Exception) { 0 } }; if (n > 0) { NatLoader.changed(ctx); NatLoader.keyVer.intValue++ } }
+    LaunchedEffect(ver) { withContext(Dispatchers.IO) { try { NatLoader.importWebFavs(ctx) } catch (_: Exception) {} }; NatPlay.tick.intValue++
+        val n = withContext(Dispatchers.IO) { try { NatDb.get(ctx).ensureGen() } catch (_: Exception) { 0 } }; if (n > 0) { NatLoader.changed(ctx); NatLoader.keyVer.intValue++ } }
     LaunchedEffect(Unit) { if (NatLoader.needsLoad(ctx)) reload(false) else if (withContext(Dispatchers.IO) { NatEpg.stale(ctx) }) { withContext(Dispatchers.IO) { NatEpg.load(ctx) { } } } }
     // Perfil elegido: qué se ve (infantil / +18) y de quién son Continuar viendo y Mi lista
     LaunchedEffect(who, adult) { val w = who ?: return@LaunchedEffect; NatDb.get(ctx).pid = w.id; NatDb.get(ctx).kidsOnly = w.kids; NatDb.get(ctx).adultOk = adult && !w.kids; ver++ }
@@ -223,7 +224,7 @@ private fun NatApp(onClose: () -> Unit) {
                         if (ck == "settings") SettingsScreen(me.id, onReload = { reload(true) }, onBack = { coll = null }) else
                         if (ck == "music") MusicScreen(me.id, onBack = { coll = null }) else if (ck == "podcast") PodcastScreen(onBack = { coll = null }) else if (ck == "games") GamesScreen(me.id, onBack = { coll = null }) else
                         if (ck == "yt") YouTubeScreen(onBack = { coll = null }) else if (ck != null && ck.startsWith("st:")) StreamsScreen(ck.removePrefix("st:"), onBack = { coll = null }) else if (ck == "adult") AdultScreen(onOpen = go, onBack = { coll = null }) else if (ck == "radio") RadioScreen(onBack = { coll = null }) else if (ck != null) CollectionScreen(ck, onOpen = go, onKey = { coll = it }, onBack = { coll = null }) else when (tab) {
-                            0 -> key(tick) { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
+                            0 -> run { HomeScreen(onOpen = go, onPlay = { m -> play(ctx, listOf(Triple(m.url, m.name, m.grp)), 0, false, m) }, onExplore = { k ->
                                 when { k.startsWith("web:") -> openWeb(ctx, k.removePrefix("web:"), me.id); k.startsWith("tab:") -> { coll = null; tab = k.removePrefix("tab:").toInt() }; else -> coll = k } }) }
                             1 -> LiveScreen(onOpen = go)
                             2 -> KindScreen(NatDb.MOVIE, onOpen = go)
@@ -332,7 +333,8 @@ private fun Empty() {
 private fun CatRow(kind: Int, grp: String, title: String, onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
     var items by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
-    LaunchedEffect(kind, grp) {
+    val t = if (kind == -1 || kind == -2) NatPlay.tick.intValue else 0   // Mi lista y Continuar viendo se actualizan solos
+    LaunchedEffect(kind, grp, t) {
         items = withContext(Dispatchers.IO) { val db = NatDb.get(ctx); when { kind == -1 -> db.progress(30).map { it.item }; kind == -2 -> db.favs(); kind == -3 -> db.estrenos(NatDb.MOVIE, 30); kind == -4 -> db.estrenos(NatDb.SERIES, 30)
             kind <= -100 -> db.byTag(-100 - kind, 30); grp.isEmpty() -> db.latest(kind, 30); else -> db.byGroup(kind, grp, 30) } }
     }
@@ -470,8 +472,11 @@ private fun useInfo(it: NatDb.Item): NatTmdb.Info? {
 private fun Backdrop(info: NatTmdb.Info?) {
     val ctx = LocalContext.current
     Box(Modifier.fillMaxSize().background(BG)) {
-        if (info != null && info.backdrop.isNotBlank()) AsyncImage(ImageRequest.Builder(ctx).data(info.backdrop).size(1280, 720).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.45f)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(BG, Color(0xCC0D0E11), Color(0x330D0E11)))))
+        // Fondo de TMDB bien visible (antes quedaba casi negro); si no hay, el póster
+        val img = info?.backdrop?.ifBlank { null } ?: info?.poster?.ifBlank { null }
+        if (img != null) AsyncImage(ImageRequest.Builder(ctx).data(img).size(1280, 720).crossfade(true).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.8f)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF00D0E11), Color(0x990D0E11), Color(0x1A0D0E11)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0xE60D0E11)))))
     }
 }
 
@@ -488,7 +493,8 @@ private fun FavPill(it: NatDb.Item) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var fav by remember(it.id) { mutableStateOf(false) }
     LaunchedEffect(it.id) { fav = withContext(Dispatchers.IO) { NatDb.get(ctx).isFav(it.id) } }
-    Pill(if (fav) "✓ En Mi lista" else "+ Mi lista", fav) { scope.launch { fav = withContext(Dispatchers.IO) { NatDb.get(ctx).toggleFav(it) }; NatPlay.tick.intValue++ } }
+    Pill(if (fav) "✓ En Mi lista" else "+ Mi lista", fav) { scope.launch { fav = withContext(Dispatchers.IO) { NatDb.get(ctx).toggleFav(it) }; NatPlay.tick.intValue++
+        android.widget.Toast.makeText(ctx, if (fav) "Agregado a Mi lista" else "Quitado de Mi lista", android.widget.Toast.LENGTH_SHORT).show() } }
 }
 
 @Composable

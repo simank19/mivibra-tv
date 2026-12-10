@@ -19,6 +19,19 @@ object NatLoader {
     val keyVer = androidx.compose.runtime.mutableIntStateOf(0)
     /** Sube cada vez que termina una carga de listas: las pantallas vuelven a leer */
     @Volatile var gen = 0
+    /** Mi lista de la app (celular o web, del mismo perfil) se suma a la de la TV, una sola vez por título (si la quitas aquí no vuelve) */
+    fun importWebFavs(ctx: Context) {
+        val p = ctx.getSharedPreferences("nat", 0); val db = NatDb.get(ctx)
+        if (p.getString("webFavsPid", "") != db.pid) return
+        val a = try { JSONArray(p.getString("webFavs", "[]")) } catch (_: Exception) { return }
+        val done = (db.meta("wfav:" + db.pid) ?: "").split('\n').toMutableSet(); var ch = false
+        for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; val k = o.optString("key"); if (k.isBlank() || k in done) continue
+            val kind = if (o.optString("type") == "series") NatDb.SERIES else NatDb.MOVIE
+            val it = db.findTitle(kind, o.optString("name"), o.optString("year"))
+            if (it != null) { if (!db.isFav(it.id)) db.toggleFav(it); done.add(k); ch = true }
+        }
+        if (ch) db.setMeta("wfav:" + db.pid, done.joinToString("\n"))
+    }
     /** Cambió el contenido (listas leídas o categorías marcadas): lo guardado en pantalla se vuelve a pedir */
     fun changed(ctx: Context) { ctx.getSharedPreferences("nat", 0).edit().putLong("dataAt", System.currentTimeMillis()).apply() }
     fun saveLists(ctx: Context, json: String) {
@@ -36,6 +49,7 @@ object NatLoader {
             e.putString("parentPin", o.optString("parentPin"))
             // YouTube, Twitch y Kick: claves de la app y canales guardados (los de la app se suman a los de la TV)
             o.optJSONArray("games")?.let { e.putString("games", it.toString()) }
+            o.optJSONArray("favs")?.let { e.putString("webFavs", it.toString()); e.putString("webFavsPid", o.optString("pid")) }
             e.putString("ytKey", o.optString("ytKey")); e.putString("streamKeys", (o.optJSONObject("streamKeys") ?: JSONObject()).toString())
             o.optJSONObject("streamFavs")?.let { wf -> val cur = try { JSONObject(ctx.getSharedPreferences("nat", 0).getString("streamFavs", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
                 for (t in listOf("twitch", "kick")) { val l = LinkedHashSet<String>(); cur.optJSONArray(t)?.let { a -> for (i in 0 until a.length()) l.add(a.optString(i)) }; wf.optJSONArray(t)?.let { a -> for (i in 0 until a.length()) l.add(a.optString(i).lowercase()) }; cur.put(t, JSONArray(l.filter { it.isNotBlank() }.take(30))) }
