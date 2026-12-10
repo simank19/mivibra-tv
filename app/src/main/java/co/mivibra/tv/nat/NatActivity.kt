@@ -166,6 +166,8 @@ private fun NatApp(onClose: () -> Unit) {
         return
     }
     val me = who!!
+    // El perfil se fija antes de dibujar (así lo guardado de este perfil sale en el primer cuadro)
+    NatDb.get(ctx).let { d -> d.pid = me.id; d.kidsOnly = me.kids; d.adultOk = adult && !me.kids }
 
     // Atrás en el Inicio sale de la app (antes dejaba ver la versión normal que está detrás)
     val act = ctx as? android.app.Activity
@@ -931,16 +933,66 @@ object Mem { val m = java.util.concurrent.ConcurrentHashMap<String, Any>(); @Vol
 @Suppress("UNCHECKED_CAST")
 @Composable
 fun <T> memo(key: String, empty: T, load: () -> T): T {
-    var v by remember(key) { mutableStateOf((Mem.m[key] as T?) ?: empty) }
+    val ctx = LocalContext.current
+    // Al abrir la app se muestra al instante lo que había la última vez (guardado en el equipo) y se actualiza por detrás
+    var v by remember(key) { mutableStateOf((Mem.m[key] as T?) ?: (try { Snap.read(ctx, key) as T? } catch (_: Exception) { null }) ?: empty) }
     LaunchedEffect(key) {
         if (!Mem.m.containsKey(key)) {
             val r = withContext(Dispatchers.IO) { load() }
             // lo vacío no se guarda (p. ej. el Top 10 antes de tener la clave de TMDB)
-            if (r != null && !(r is Collection<*> && r.isEmpty()) && !(r is String && r.isEmpty())) Mem.m[key] = r as Any
+            if (r != null && !(r is Collection<*> && r.isEmpty()) && !(r is String && r.isEmpty())) {
+                Mem.m[key] = r as Any
+                withContext(Dispatchers.IO) { try { Snap.write(ctx, key, r) } catch (_: Exception) {} }
+            }
             v = r
         }
     }
     return v
+}
+
+/** Copia en el equipo de lo último que se mostró (filas, destacado, Top 10…), por perfil: la app abre con todo ya puesto */
+object Snap {
+    private fun file(ctx: android.content.Context, key: String): java.io.File {
+        val db = NatDb.get(ctx)
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest((db.pid + "|" + db.adultOk + "|" + key).toByteArray()).joinToString("") { "%02x".format(it) }
+        return java.io.File(java.io.File(ctx.filesDir, "snap").apply { mkdirs() }, "$h.json")
+    }
+    private fun it2j(i: NatDb.Item) = JSONArray().put(i.id).put(i.kind).put(i.name).put(i.grp).put(i.logo).put(i.url).put(i.list).put(i.extra)
+    private fun j2it(a: JSONArray) = NatDb.Item(a.getString(0), a.getInt(1), a.getString(2), a.getString(3), a.getString(4), a.getString(5), a.getString(6), a.getString(7))
+    fun write(ctx: android.content.Context, key: String, v: Any) {
+        val o = JSONObject()
+        when (v) {
+            is String -> o.put("t", "s").put("v", v)
+            is Int -> o.put("t", "i").put("v", v)
+            is List<*> -> {
+                val f = v.firstOrNull() ?: return; val a = JSONArray()
+                when {
+                    f is NatDb.Item -> { o.put("t", "items"); v.forEach { a.put(it2j(it as NatDb.Item)) } }
+                    f is Pair<*, *> && f.first is String -> { o.put("t", "si"); v.forEach { val p = it as Pair<*, *>; a.put(JSONArray().put(p.first).put(p.second)) } }
+                    f is Pair<*, *> && f.first is NatDb.Item -> { o.put("t", "top"); v.forEach { val p = it as Pair<*, *>; val t = p.second as NatTmdb.Trend
+                        a.put(JSONArray().put(it2j(p.first as NatDb.Item)).put(JSONArray().put(t.title).put(t.year).put(t.backdrop).put(t.poster).put(t.orig))) } }
+                    f is Triple<*, *, *> -> { o.put("t", "tri"); v.forEach { val p = it as Triple<*, *, *>; a.put(JSONArray().put(p.first).put(p.second).put(p.third)) } }
+                    else -> return
+                }
+                o.put("v", a)
+            }
+            else -> return
+        }
+        val f = file(ctx, key); val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(o.toString()); tmp.renameTo(f)
+    }
+    fun read(ctx: android.content.Context, key: String): Any? {
+        val f = file(ctx, key); if (!f.exists()) return null
+        val o = JSONObject(f.readText())
+        return when (o.optString("t")) {
+            "s" -> o.getString("v"); "i" -> o.getInt("v")
+            "items" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { j2it(a.getJSONArray(it)) } }
+            "si" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getInt(1) } } }
+            "top" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> val t = p.getJSONArray(1)
+                j2it(p.getJSONArray(0)) to NatTmdb.Trend(t.getString(0), t.getString(1), t.getString(2), t.getString(3), t.optString(4)) } } }
+            "tri" -> o.getJSONArray("v").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> Triple(p.getInt(0), p.getString(1), p.getString(2)) } } }
+            else -> null
+        }
+    }
 }
 
 // ---------------- Calificar (1 a 5 estrellas, por perfil) ----------------
