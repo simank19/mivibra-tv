@@ -321,7 +321,11 @@
       (g.portada ? '<img src="' + esc(media(g.portada)) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + badge(g) + '</button>' +
       '<div class="td-body">' + (isAdmin() ? '<button class="td-del f" data-act="tdRemove" data-arg="' + esc(g.id) + '" aria-label="Eliminar de la Tienda" title="Eliminar de la Tienda">✕</button>' : '') + '<b>' + esc(g.nombre) + (g._oculto ? ' <small class="muted">(oculto)</small>' : '') + '</b><span class="muted">' + esc((g.formato ? FMT[g.formato] + (g.ext && isAdmin() && !avail(g) ? ' · no disponible aquí' : '') + ' · ' : '') + (g.corto || g.categoria || '')) + '</span><div id="tdB-' + esc(g.id) + '">' + btnHtml(g) + '</div></div></div>';
   }
+  /** La tienda de la versión de TV ve qué está instalado y cuánto va cada descarga */
+  var natT = 0;
+  function natPush() { try { if (A && A.natStore) A.natStore(JSON.stringify({ inst: Object.keys(ST.inst), busy: busy })); } catch (e) {} }
   function paint(g) {
+    clearTimeout(natT); natT = setTimeout(natPush, 250);
     var el = document.getElementById('tdB-' + g.id); if (el) el.innerHTML = btnHtml(g);
     var m = document.getElementById('tdM-' + g.id); if (m) m.innerHTML = btnHtml(g, true);
   }
@@ -695,6 +699,10 @@
     tdCat: function (c) { catSel = c; MV.rerender(); },
     tdSysOpen: function (id) { sysSel = id || ''; catSel = 'Todos'; MV.rerender(); window.scrollTo(0, 0); },
     tdOpen: function (id) { var g = byId(id); if (g) detail(g); },
+    // Desde la versión de TV: descargar sin abrir esta versión, y jugar volviendo allá al cerrar
+    natTdGet: function (id) { load().then(function () { var g = byId(id); if (!g) return; Promise.resolve(install(g)).then(function () { natPush(); setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); }, 4000); }); }); },
+    natTdState: function () { load().then(natPush); },
+    natTdPlay: function (id) { load().then(function () { var g = byId(id); if (g) { MV._mvNat = true; play(g); } }); },
     // Desde la tienda de la versión de TV: abre la tienda con ese juego (carga la lista si hace falta)
     natTd: function (id) { load().then(function () { MV.go('tienda'); setTimeout(function () { var g = byId(id); if (g) detail(g); }, 300); }); },
     tdGet: function (id) { var g = byId(id); if (g) install(g); },

@@ -210,6 +210,8 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun tgChatFiles(id: String, chatId: String, from: String, limit: Int, kind: String, query: String) = tgc(id, "chatFiles", chatId, from, limit, kind, query)
     @JavascriptInterface fun tgSearch(id: String, query: String, offset: String, kind: String) = tgc(id, "search", query, offset, kind)
     /** Listas, perfiles y PIN al día para la versión nativa (sin abrirla) */
+    /** La tienda de la app cuenta qué juegos están instalados y cuánto va cada descarga (para la tienda de la versión de TV) */
+    @JavascriptInterface fun natStore(json: String) { co.mivibra.tv.nat.NatStoreState.update(json) }
     @JavascriptInterface fun natSync(json: String) { co.mivibra.tv.nat.NatLoader.saveLists(a, json) }
     /** ¿Está abierta la versión nativa? (mientras tanto la app web no carga el catálogo) */
     @JavascriptInterface fun nativeMode(): Boolean = co.mivibra.tv.nat.NatActivity.open || co.mivibra.tv.nat.NatActivity.webLite

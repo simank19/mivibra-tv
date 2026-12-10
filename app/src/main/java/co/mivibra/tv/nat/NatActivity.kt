@@ -1835,6 +1835,7 @@ private fun GameStore(pid: String, q: String) {
     var err by remember { mutableStateOf("") }
     var sec by rememberSaveable { mutableStateOf("") }
     var sel by remember { mutableStateOf<NatMedia.StoreGame?>(null) }
+    LaunchedEffect(Unit) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdState&&MV.ACT.natTdState()") }
     LaunchedEffect(Unit) { if (all == null) try { val r = withContext(Dispatchers.IO) { NatMedia.store(ctx) }; Mem.m["store"] = r; all = r } catch (e: Exception) { all = emptyList(); err = "No se pudo abrir la tienda: " + (e.message ?: "sin conexión") } }
     val l = all ?: run { Text("Cargando la tienda…", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
     if (l.isEmpty()) { Text(err.ifBlank { "La tienda está vacía." }, color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
@@ -1850,8 +1851,14 @@ private fun GameStore(pid: String, q: String) {
                 Text(g.name, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
                 Text(listOf(if (g.rom) g.sys else "Juego de MiVibra", g.cat).filter { it.isNotBlank() }.joinToString("  ·  "), color = Color(0xFFD6D9DC), fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
                 if (g.desc.isNotBlank()) Text(g.desc, color = Color(0xFFE2E5EA), fontSize = 16.sp, lineHeight = 23.sp, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
-                Row(Modifier.padding(top = 20.dp)) {
-                    WhiteBtn("Obtener o jugar") { openWeb(ctx, "natTd|" + g.id, pid) }
+                Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val inst = g.id in NatStoreState.inst.value
+                    val pct = NatStoreState.busy.value[g.id]
+                    when {
+                        pct != null -> WhiteBtn("Descargando… $pct%") {}
+                        inst -> WhiteBtn("▶ Jugar") { openWeb(ctx, "natTdPlay|" + g.id, pid) }
+                        else -> WhiteBtn("⬇ Obtener gratis") { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdGet&&MV.ACT.natTdGet(" + JSONObject.quote(g.id) + ")"); NatStoreState.start(g.id) }
+                    }
                     Spacer(Modifier.width(10.dp)); Pill("Volver", false) { sel = null }
                 }
                 Text("Gratis. Al obtenerlo se descarga en el equipo y luego funciona sin internet.", color = Color(0xFFA39C94), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
@@ -1867,7 +1874,9 @@ private fun GameStore(pid: String, q: String) {
     }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(shown, key = { _, x -> x.id }) { _, x -> ArtCard(x.name, x.cat.ifBlank { x.sys }, x.art) { sel = x } }
+        itemsIndexed(shown, key = { _, x -> x.id }) { _, x ->
+            val st = NatStoreState.busy.value[x.id]?.let { "Descargando $it%" } ?: if (x.id in NatStoreState.inst.value) "✓ Instalado" else x.cat.ifBlank { x.sys }
+            ArtCard(x.name, st, x.art) { sel = x } }
     }
 }
 
@@ -1992,5 +2001,22 @@ private fun MoveGames(pid: String) {
                 }
             }
         }
+    }
+}
+
+
+/** Estado de la tienda (lo cuenta la app que descarga): instalados y avance de cada descarga */
+object NatStoreState {
+    val inst = androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+    val busy = androidx.compose.runtime.mutableStateOf<Map<String, Int>>(emptyMap())
+    fun start(id: String) { busy.value = busy.value + (id to 0) }
+    fun update(json: String) {
+        try {
+            val o = JSONObject(json)
+            val a = o.optJSONArray("inst"); inst.value = if (a == null) emptySet() else (0 until a.length()).map { a.optString(it) }.toSet()
+            val b = o.optJSONObject("busy"); val m = HashMap<String, Int>()
+            b?.keys()?.forEach { k -> m[k] = b.optInt(k) }
+            busy.value = m
+        } catch (_: Exception) {}
     }
 }
