@@ -38,12 +38,15 @@ object NatLoader {
         if (db.meta("fmt") != FMT) return true
         for (i in 0 until ls.length()) {
             val l = ls.optJSONObject(i) ?: continue
+            // Las listas que arma la app (Stremio, MAC…) no se leen aquí: antes hacían que cargara cada vez que se abría
+            if (!native(l)) continue
             val ts = db.meta("ts:" + key(l))?.toLongOrNull() ?: 0L
             if (System.currentTimeMillis() - ts > MAX_AGE) return true
         }
         return false
     }
 
+    private fun native(l: JSONObject) = l.optString("type") in setOf("", "m3u", "url", "file", "xtream")
     private fun key(l: JSONObject) = l.optString("id").ifBlank { l.optString("url").ifBlank { l.optString("host") + l.optString("user") } }
 
     /** Carga las listas viejas o nuevas. progress(texto). Devuelve los errores por lista. */
@@ -66,7 +69,11 @@ object NatLoader {
                 }
                 db.setMeta("ts:$k", System.currentTimeMillis().toString())
                 l.optString("epg").takeIf { it.isNotBlank() }?.let { db.setMeta("epgurl:$k", it) }   // guía elegida a mano en la app
-            } catch (e: Exception) { errs.add(name + ": " + (e.message ?: "no se pudo leer")) }
+            } catch (e: Exception) {
+                errs.add(name + ": " + (e.message ?: "no se pudo leer"))
+                // Un servidor caído se vuelve a intentar en 3 horas (no cada vez que se abre la app); se sigue usando lo guardado
+                db.setMeta("ts:$k", (System.currentTimeMillis() - MAX_AGE + 3 * 3600_000L).toString())
+            }
         }
         db.setMeta("fmt", FMT)
         try { db.rebuildFts() } catch (_: Exception) {}

@@ -143,8 +143,10 @@ private fun NatApp(onClose: () -> Unit) {
             // Si ya había contenido no se redibuja nada al terminar (antes la pantalla se reiniciaba sola mientras la usabas)
             val had = withContext(Dispatchers.IO) { NatDb.get(ctx).let { d -> d.count(NatDb.MOVIE) + d.count(NatDb.LIVE) + d.count(NatDb.SERIES) } } > 0
             var first = !had
+            // Con contenido guardado todo aparece de una vez y la actualización va por detrás, sin avisos en pantalla
+            if (had && !force) loading = ""
             NatLoader.onPart = { scope.launch { if (first) { first = false; ver++ } } }
-            errors = withContext(Dispatchers.IO) { NatLoader.load(ctx, force) { t -> scope.launch { loading = t } } }
+            errors = withContext(Dispatchers.IO) { NatLoader.load(ctx, force) { t -> scope.launch { if (!had || force) loading = t } } }.let { e -> if (had && !force) emptyList() else e }
             NatLoader.onPart = null
             loading = ""; if (!had || force) ver++
             // La guía va después, sin apurar: las filas ya se pueden usar
