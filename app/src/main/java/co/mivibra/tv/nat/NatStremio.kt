@@ -72,6 +72,43 @@ object NatStremio {
         } catch (e: Exception) { w.fail(); db.keepTmp(list, tmp); throw e }
     }
 
+    /** Buscar en todos tus addons (sus catálogos con búsqueda): encuentra lo que no está en las primeras páginas */
+    private val manCache = HashMap<String, JSONObject>()
+    fun search(ctx: Context, q: String, kindOnly: Int = -1): List<NatDb.Item> {
+        val ls = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
+        val adds = (0 until ls.length()).mapNotNull { ls.optJSONObject(it) }.filter { it.optString("type") == "stremio" && it.optString("url").isNotBlank() }
+        if (adds.isEmpty() || q.isBlank()) return emptyList()
+        val pool = Executors.newFixedThreadPool(6)
+        try {
+            val jobs = ArrayList<java.util.concurrent.Future<List<NatDb.Item>>>()
+            for (l in adds) {
+                val b = base(l.optString("url")); val lid = l.optString("id").ifBlank { b }
+                val man = synchronized(manCache) { manCache[b] } ?: try { manifest(b).also { m -> synchronized(manCache) { manCache[b] = m } } } catch (_: Exception) { continue }
+                val cats = man.optJSONArray("catalogs") ?: continue
+                for (ci in 0 until cats.length()) {
+                    val c = cats.optJSONObject(ci) ?: continue; val type = c.optString("type")
+                    val ex = c.optJSONArray("extra"); var canSearch = false
+                    if (ex != null) for (i in 0 until ex.length()) if (ex.optJSONObject(i)?.optString("name") == "search") canSearch = true
+                    c.optJSONArray("extraSupported")?.let { a -> for (i in 0 until a.length()) if (a.optString(i) == "search") canSearch = true }
+                    if (!canSearch || Regex("(?i)^(tv|channel|channels|events?|radio)$").matches(type)) continue
+                    val kind = if (type == "series" || type == "anime" || type == "tv") NatDb.SERIES else NatDb.MOVIE
+                    if (kindOnly >= 0 && kind != kindOnly) continue
+                    jobs.add(pool.submit(Callable {
+                        val metas = try { json(b + "/catalog/" + Uri.encode(type) + "/" + Uri.encode(c.optString("id")) + "/search=" + Uri.encode(q) + ".json", 12000).optJSONArray("metas") } catch (_: Exception) { null } ?: JSONArray()
+                        (0 until minOf(40, metas.length())).mapNotNull { metas.optJSONObject(it) }.mapNotNull { m ->
+                            val id = m.optString("id"); val name = m.optString("name"); if (id.isBlank() || name.isBlank()) return@mapNotNull null
+                            val year = Regex("(19|20)\\d{2}").find(m.optString("releaseInfo").ifBlank { m.optString("year") })?.value.orEmpty()
+                            val mt = m.optString("type").ifBlank { type }
+                            NatDb.Item("$lid:st:$mt:$id", kind, if (year.isNotBlank() && !name.contains(year)) "$name ($year)" else name, c.optString("name"),
+                                m.optString("poster").ifBlank { m.optString("background") }, if (kind == NatDb.SERIES) "" else "stremio:$mt:$id", lid, JSONObject().put("st", "$mt:$id").put("b", b).toString())
+                        }
+                    }))
+                }
+            }
+            return jobs.flatMap { j -> try { j.get(15, TimeUnit.SECONDS) } catch (_: Exception) { emptyList() } }.distinctBy { NatTmdb.clean(it.name).first.lowercase() + it.kind }
+        } finally { pool.shutdownNow() }
+    }
+
     /** Capítulos de una serie del addon (meta → videos) */
     fun episodes(extra: JSONObject): List<NatDb.Ep> {
         val (type, id) = extra.optString("st").split(":", limit = 2).let { (it.getOrNull(0) ?: "series") to (it.getOrNull(1) ?: "") }

@@ -401,7 +401,7 @@ private fun KindScreen(kind: Int, onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
     var all by remember(kind) { mutableStateOf<String?>(null) }
     var finding by remember(kind) { mutableStateOf(false) }
-    if (finding) { SectionSearch(if (kind == NatDb.SERIES) "series" else "películas", { q -> NatDb.get(ctx).search(q, 200, kind) }, onOpen) { finding = false }; return }
+    if (finding) { SectionSearch(if (kind == NatDb.SERIES) "series" else "películas", { q -> NatDb.get(ctx).search(q, 200, kind).let { l -> val have = l.map { NatTmdb.clean(it.name).first.lowercase() }.toSet(); l + (if (q.trim().length >= 3) (try { NatStremio.search(ctx, q.trim(), kind) } catch (_: Exception) { emptyList() }).filter { NatTmdb.clean(it.name).first.lowercase() !in have } else emptyList()) } }, onOpen) { finding = false }; return }
     val a = all
     if (a != null) { BackHandler { all = null }; GroupGrid(kind, a, onOpen, onBack = { all = null }); return }
     // El buscador va siempre arriba (aunque las categorías sigan cargando)
@@ -449,10 +449,15 @@ private fun SearchScreen(onOpen: (NatDb.Item) -> Unit) {
     val ctx = LocalContext.current
     var q by rememberSaveable { mutableStateOf(ctx.getSharedPreferences("nat", 0).getString("q", "").orEmpty()) }
     var res by remember { mutableStateOf<List<NatDb.Item>>(emptyList()) }
+    var add by remember { mutableStateOf<List<NatDb.Item>?>(null) }
     LaunchedEffect(q) {
         kotlinx.coroutines.delay(250)
         ctx.getSharedPreferences("nat", 0).edit().putString("q", q).apply()
         res = if (q.trim().length < 2) emptyList() else withContext(Dispatchers.IO) { NatDb.get(ctx).search(q) }
+        // También en tus addons (lo que no está en sus primeras páginas), un poco después para no frenar al escribir
+        add = null
+        if (q.trim().length >= 3) { kotlinx.coroutines.delay(700); val have = res.map { NatTmdb.clean(it.name).first.lowercase() }.toSet()
+            add = withContext(Dispatchers.IO) { try { NatStremio.search(ctx, q.trim()) } catch (_: Exception) { emptyList() } }.filter { NatTmdb.clean(it.name).first.lowercase() !in have } }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 10.dp)) {
         BasicTextField(q, { q = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
@@ -464,6 +469,13 @@ private fun SearchScreen(onOpen: (NatDb.Item) -> Unit) {
         LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(res, key = { _, it -> it.id }) { _, it -> Poster(it, onOpen) }
+            val ad = add
+            if (!ad.isNullOrEmpty()) {
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text("En tus addons", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) }
+                itemsIndexed(ad, key = { _, it -> "ad:" + it.id }) { _, it -> Poster(it, onOpen) }
+            }
+            if (res.isEmpty() && ad != null && ad.isEmpty() && q.trim().length >= 3)
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text("Sin resultados en tus listas ni en tus addons.", color = Color(0xFFB8BCC4), fontSize = 16.sp) }
         }
     }
 }
