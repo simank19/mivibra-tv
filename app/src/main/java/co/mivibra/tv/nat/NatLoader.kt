@@ -53,6 +53,8 @@ object NatLoader {
             o.optJSONArray("gameSys")?.let { e.putString("gameSys", it.toString()) }
             e.putString("pspEngine", o.optString("pspEngine"))
             o.optJSONArray("favs")?.let { e.putString("webFavs", it.toString()); e.putString("webFavsPid", o.optString("pid")) }
+            o.optJSONArray("hist")?.let { e.putString("webHist", it.toString()); e.putString("webHistPid", o.optString("pid")) }
+            o.optJSONArray("prog")?.let { e.putString("webProg", it.toString()) }
             e.putString("ytKey", o.optString("ytKey")); e.putString("streamKeys", (o.optJSONObject("streamKeys") ?: JSONObject()).toString())
             o.optJSONObject("streamFavs")?.let { wf -> val cur = try { JSONObject(ctx.getSharedPreferences("nat", 0).getString("streamFavs", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
                 for (t in listOf("twitch", "kick")) { val l = LinkedHashSet<String>(); cur.optJSONArray(t)?.let { a -> for (i in 0 until a.length()) l.add(a.optString(i)) }; wf.optJSONArray(t)?.let { a -> for (i in 0 until a.length()) l.add(a.optString(i).lowercase()) }; cur.put(t, JSONArray(l.filter { it.isNotBlank() }.take(30))) }

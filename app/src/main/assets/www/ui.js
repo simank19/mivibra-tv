@@ -2248,6 +2248,20 @@
     else kb.classList.add('fold');
   });
   // ---------- Versión nativa (Android TV / celular): se le pasan listas, perfiles y control parental ----------
+  function natW(x) {
+    var pn = '';
+    try { if (x.parent && MV.resolve) { var pr = MV.resolve(x.parent); pn = (pr && pr.name) || ''; } } catch (e) {}
+    return { key: x.key || '', type: x.type || '', name: x.name || '', poster: x.poster || x.logo || '', url: x.url || '', ep: x.ep || '', pname: pn, pos: x.pos || 0, dur: x.dur || 0, ts: x.ts || 0, device: x.device || '' };
+  }
+  /** Lo que se vio en la versión de TV queda también en el Historial y Continuar viendo del celular */
+  MV.natRecordPlay = function (o) {
+    try {
+      var it = (S.items || []).filter(function (i) { return i.url && i.url === o.url; })[0];
+      if (!it && MV.resolve && o.key) it = MV.resolve(o.key);
+      if (!it) return;
+      MV.recordPlay(it, { position: o.pos || 0, duration: o.dur || 0, live: false });
+    } catch (e) {}
+  };
   function natPayload() {
     var P = S.prefs || {};   // las preferencias pueden cambiar después de arrancar (antes se mandaba la clave de TMDB vacía)
     var ls = (S.lists || []).filter(function (l) { return MV.listOn(l); }).map(function (l) { return { id: l.id, name: l.name, type: l.type || 'm3u', url: l.url || '', host: l.host || '', user: l.user || '', pass: l.pass || '', epg: l.epg || '', ua: l.ua || '' }; });
@@ -2262,6 +2276,9 @@
       recentGames: (MV.load('recentGames', []) || []).slice(0, 20).map(function (r) { return r.path; }),
       gameSys: (function () { try { return D.SYSTEMS.filter(function (s) { return s.core && !s.extern && !s.ra && !s.port; }).map(function (s) { return { id: s.id, name: s.name, eng: gameEngine(s) }; }); } catch (e) { return []; } })(),
       pspEngine: P.pspEngine || '',
+      // Historial y Continuar viendo del celular (mismo perfil) para la versión de TV
+      hist: (function () { try { return (MV.pdata().history || []).slice(0, 80).map(natW); } catch (e) { return []; } })(),
+      prog: (function () { try { var pr = MV.pdata().progress || {}; return Object.keys(pr).map(function (k) { return pr[k]; }).filter(function (x) { return x && x.dur > 0 && x.url; }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 40).map(natW); } catch (e) { return []; } })(),
       pid: S.pid || '', kidsGroups: P.kidsGroups || [], adultPin: (P.adult && P.adult.pin) || '',
       accent: (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim(), base: (getComputedStyle(document.documentElement).getPropertyValue('--base') || '').trim(),
       profiles: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: p.pin || '', avatar: MV.avatarOf ? MV.avatarOf(p.avatar) : (p.avatar || '') }; }) };

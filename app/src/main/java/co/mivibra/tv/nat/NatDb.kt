@@ -55,6 +55,24 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         db.execSQL("CREATE TABLE IF NOT EXISTS favs(pid TEXT, id TEXT, kind INTEGER, name TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, extra TEXT, at INTEGER, PRIMARY KEY(pid, id))")
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        try { db.execSQL("CREATE TABLE IF NOT EXISTS hist(pid TEXT, id TEXT, kind INTEGER, name TEXT, grp TEXT, logo TEXT, url TEXT, list TEXT, extra TEXT, title TEXT, at INTEGER, PRIMARY KEY(pid, id))") } catch (_: Exception) {}
+    }
+    // ---------- Historial (todo lo que reprodujiste, por perfil) ----------
+    data class Hist(val item: Item, val title: String, val at: Long)
+    fun addHist(it: Item, title: String) {
+        writableDatabase.insertWithOnConflict("hist", null, ContentValues().apply {
+            put("pid", pid); put("id", it.id); put("kind", it.kind); put("name", it.name); put("grp", it.grp); put("logo", it.logo); put("url", it.url); put("list", it.list); put("extra", it.extra)
+            put("title", title); put("at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+        writableDatabase.execSQL("DELETE FROM hist WHERE pid=? AND id NOT IN (SELECT id FROM hist WHERE pid=? ORDER BY at DESC LIMIT 200)", arrayOf(pid, pid))
+    }
+    fun history(limit: Int = 150): List<Hist> = readableDatabase.rawQuery("SELECT id,kind,name,grp,logo,url,list,extra,title,at FROM hist WHERE pid=? ORDER BY at DESC LIMIT $limit", arrayOf(pid)).use { c ->
+        val out = ArrayList<Hist>(); while (c.moveToNext()) out.add(Hist(Item(c.getString(0), c.getInt(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7)), c.getString(8), c.getLong(9))); out
+    }
+    fun clearHist() { writableDatabase.delete("hist", "pid=?", arrayOf(pid)) }
+
     override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {
         // 5 → 6: solo se agrega la columna de categorías automáticas (no se vuelve a leer nada)
         if (o == 5 && n == 6) { db.execSQL("ALTER TABLE items ADD COLUMN gen INTEGER DEFAULT -1"); return }
@@ -77,6 +95,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
     fun progress(limit: Int = 30): List<Prog> = readableDatabase.rawQuery("SELECT id,kind,name,grp,logo,url,list,extra,playUrl,playTitle,pos,dur FROM progress WHERE pid=? ORDER BY at DESC LIMIT $limit", arrayOf(pid)).use { c ->
         val out = ArrayList<Prog>(); while (c.moveToNext()) out.add(Prog(Item(c.getString(0), c.getInt(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7)), c.getString(8), c.getString(9), c.getLong(10), c.getLong(11))); out
     }
+    fun progressAt(id: String): Long = readableDatabase.rawQuery("SELECT at FROM progress WHERE pid=? AND id=?", arrayOf(pid, id)).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
     fun progressOf(id: String): Prog? = progress(200).firstOrNull { it.item.id == id }
 
     // ---------- Calificación (1 a 5 estrellas, por perfil) ----------

@@ -65,6 +65,7 @@ object Ic {
     val movie = v("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4")
     val series = v("M12 3l9 5-9 5-9-5z M3 13l9 5 9-5")
     val search = v("M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0z M20 20l-4-4")
+    val clock = v("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 2")
     val heart = v("M12 20s-7-4.4-9.3-9A5 5 0 0 1 12 5.4 5 5 0 0 1 21.3 11C19 15.6 12 20 12 20z")
     val globe = v("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18")
     val plus = v("M12 5v14M5 12h14")
