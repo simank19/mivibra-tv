@@ -2097,7 +2097,7 @@ private fun QrPanel(kind: String) {
         val svg = o.optString("svg")
         if (raw == null) Text("Preparando el código…", color = Color(0xFFB8BCC4), fontSize = 14.sp)
         else if (svg.isNotBlank()) Box(Modifier.size(180.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp)) {
-            AsyncImage(ImageRequest.Builder(ctx).data(svg.toByteArray()).decoderFactory(coil.decode.SvgDecoder.Factory()).build(), "Código QR", Modifier.fillMaxSize(), imageLoader = loader)
+            AsyncImage(ImageRequest.Builder(ctx).data(svg.toByteArray()).decoderFactory(coil.decode.SvgDecoder.Factory()).build(), "Código QR", imageLoader = loader, modifier = Modifier.fillMaxSize())
         }
         Column(Modifier.padding(start = 18.dp)) {
             if (o.optString("msg").isNotBlank()) Text(o.optString("msg"), color = Color(0xFFFFB13D), fontSize = 15.sp)
