@@ -4325,7 +4325,12 @@
     },
     natLoginStop: function () { MV.acct.stopCode && MV.acct.stopCode(); },
     natRootAdd: function (uri) { if (P.romRoots.indexOf(uri) < 0) P.romRoots.push(uri); MV.savePrefs(); ACT.natRoots(); },
-    natMusic: function () { if (A.natReply) A.natReply('music', JSON.stringify({ store: MV.natMusicData ? MV.natMusicData() : [], local: (MUSIC.local || MV.load('musicCache', []) || []).slice(0, 3000).map(function (t) { return { t: t.title, s: t.sub || '', u: t.url }; }), scanning: !!MUSIC.scanning })); },
+    natMusic: function () {
+      // La música de la tienda se lee de la nube al iniciar sesión: mientras llega se avisa «cargando» y la TV vuelve a preguntar
+      var ac = MV.acct || {}, logged = !!(ac.user && ac.user()), st = ac.partReady && ac.partReady('musica'), den = ac.partsDenied && ac.partsDenied();
+      var store = MV.natMusicData ? MV.natMusicData() : [];
+      var why = store.length ? '' : (!logged ? 'Inicia sesión con tu cuenta (Ajustes › Cuenta) para ver la música de MiVibra Music Store.' : den ? 'Tu cuenta no tiene permiso para leer la música. Revisa las reglas de Firestore.' : '');
+      if (A.natReply) A.natReply('music', JSON.stringify({ loading: !store.length && logged && !st && !den, why: why, store: store, local: (MUSIC.local || MV.load('musicCache', []) || []).slice(0, 3000).map(function (t) { return { t: t.title, s: t.sub || '', u: t.url }; }), scanning: !!MUSIC.scanning })); },
     natMusicScan: function () { scanMusic(); var n = 0; (function c() { if (++n > 30) return; setTimeout(function () { ACT.natMusic(); if (MUSIC.scanning) c(); }, 2000); })(); },
     natSong: function (id) { (MV.natSongSrc ? MV.natSongSrc(id) : Promise.reject(new Error('x'))).then(function (u) { A.natReply('song:' + id, JSON.stringify({ u: u })); }, function (e) { A.natReply('song:' + id, JSON.stringify({ err: e.message || 'No se pudo abrir' })); }); },
     // ---------- Ajustes completos para la versión de TV: la app describe cada opción y la versión de TV la dibuja ----------

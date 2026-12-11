@@ -1867,6 +1867,15 @@ private fun MusicScreen(pid: String, onBack: () -> Unit) {
     var sent by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf("store") }
     LaunchedEffect(Unit) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natMusic&&MV.ACT.natMusic()") }
+    // Mientras la app termina de leer la tienda de la nube, se vuelve a preguntar
+    LaunchedEffect(Unit) {
+        repeat(48) {
+            kotlinx.coroutines.delay(2500)
+            val o = try { JSONObject(NatBus.data["music"] ?: "{}") } catch (_: Exception) { JSONObject() }
+            if (NatBus.data["music"] != null && !o.optBoolean("loading")) return@LaunchedEffect
+            co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natMusic&&MV.ACT.natMusic()")
+        }
+    }
     val data = remember(NatBus.data["music"]) { try { JSONObject(NatBus.data["music"] ?: "{}") } catch (_: Exception) { JSONObject() } }
     Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
         SearchHead("Música", "Buscar canciones o artistas…", q, { q = it }, { sent = q.trim() }, onBack) {
@@ -1922,7 +1931,8 @@ private fun StoreMusic(data: JSONObject, q: String) {
         if (q2.isNotEmpty()) play(ctx, q2, idx, false, null)
     }
     if (NatBus.data["music"] == null) { Text("Cargando la música…", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
-    if (all.isEmpty()) { Text("Todavía no hay canciones en MiVibra Music Store.", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    if (all.isEmpty() && data.optBoolean("loading")) { Text("Cargando las canciones de MiVibra Music Store…", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    if (all.isEmpty()) { Text(data.optString("why").ifBlank { "Todavía no hay canciones en MiVibra Music Store." }, color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
     val albums = remember(all) { all.map { it.optString("al") }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(60) }
     val shown = all.filter { (album.isEmpty() || it.optString("al") == album) && (q.isEmpty() || (it.optString("t") + " " + it.optString("a") + " " + it.optString("al")).contains(q, true)) }
     if (wait.isNotEmpty()) Text("Preparando la canción…", color = ACCENT, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
