@@ -4290,6 +4290,53 @@
       var n = 0; (function chk() { if (++n > 10) return; setTimeout(function () { if (MV.modalOpen && MV.modalOpen() && A && A.natShowWeb) A.natShowWeb(); else chk(); }, 600); })();
     },
     natBios: function () { ACT.importBios(); },
+    natMusic: function () { if (A.natReply) A.natReply('music', JSON.stringify({ store: MV.natMusicData ? MV.natMusicData() : [], local: (MUSIC.local || MV.load('musicCache', []) || []).slice(0, 3000).map(function (t) { return { t: t.title, s: t.sub || '', u: t.url }; }), scanning: !!MUSIC.scanning })); },
+    natMusicScan: function () { scanMusic(); var n = 0; (function c() { if (++n > 30) return; setTimeout(function () { ACT.natMusic(); if (MUSIC.scanning) c(); }, 2000); })(); },
+    natSong: function (id) { (MV.natSongSrc ? MV.natSongSrc(id) : Promise.reject(new Error('x'))).then(function (u) { A.natReply('song:' + id, JSON.stringify({ u: u })); }, function (e) { A.natReply('song:' + id, JSON.stringify({ err: e.message || 'No se pudo abrir' })); }); },
+    // ---------- Ajustes completos para la versión de TV: la app describe cada opción y la versión de TV la dibuja ----------
+    natSettings: function () {
+      var u = MV.acct && MV.acct.user ? MV.acct.user() : null, admin = MV.acct && MV.acct.isAdmin && MV.acct.isAdmin(), edit = !MV.acct || !MV.acct.canEdit || MV.acct.canEdit();
+      var langs = [['es', 'Español'], ['en', 'Inglés'], ['pt', 'Portugués'], ['ja', 'Japonés'], ['ko', 'Coreano']];
+      var chips = function (label, key, opts, val) { return { t: 'chips', label: label, value: String(val == null ? '' : val), opts: opts.map(function (o) { return { v: String(o[0]), l: o[1], act: 'pref', arg: key + ':' + o[0] }; }) }; };
+      var sec = [];
+      sec.push({ title: 'Perfiles', rows: [{ t: 'profiles', list: (S.profiles || []).map(function (p) { return { id: p.id, name: p.name, kids: !!p.kids, pin: !!p.pin, avatar: MV.avatarOf(p.avatar) }; }), avatars: D.DEFAULT_AVATARS }] });
+      sec.push({ title: 'Tema', rows: [{ t: 'chips', label: 'Colores de la app', value: P.theme || 'gris', opts: D.THEMES.map(function (t) { return { v: t.id, l: t.name, act: 'theme', arg: t.id, a: t.a, b: t.b }; }) }] });
+      sec.push({ title: 'Reproductor', rows: [chips('Reproducir con', 'extPlayer', [['', 'MiVibra TV'], ['ext', 'Reproductor externo']], P.extPlayer || ''), chips('Audio preferido', 'audioLang', langs, P.audioLang), chips('Subtítulos', 'subLang', [['', 'Desactivados']].concat(langs), P.subLang || ''), chips('Formato de canales Xtream', 'xtFormat', [['m3u8', 'HLS (m3u8)'], ['ts', 'MPEG-TS (ts)']], P.xtFormat || 'm3u8')] });
+      var a = P.adult;
+      sec.push({ title: 'Control parental', rows: [
+        chips('Tiempo diario para perfiles infantiles', 'kidsLimit', [[30, '30 min'], [60, '60 min'], [90, '90 min'], [120, '120 min'], [0, 'Sin límite']], +P.kidsLimit),
+        { t: 'buttons', label: 'PIN parental: ' + (P.parentPin ? 'creado' : 'sin crear'), btns: [{ l: P.parentPin ? 'Cambiar PIN' : 'Crear PIN', act: 'setParentPin', web: 1 }, { l: 'Categorías infantiles', act: 'kidsGroups', web: 1 }] },
+        { t: 'buttons', label: a ? 'Usuario +18: ' + a.user : 'Usuario +18: sin crear', btns: a ? [{ l: 'Eliminar usuario +18', act: 'adultDelete', web: 1 }] : [{ l: 'Crear usuario +18', act: 'natGoSet', arg: 'parental', web: 1 }] }] });
+      if (edit) sec.push({ title: 'Claves de servicios', rows: [
+        { t: 'field', label: 'YouTube (API Key de Google)', key: 'ytKey', value: P.ytKey || '' },
+        { t: 'field', label: 'Twitch · Client ID', key: 'sk:twitchId', value: (P.streamKeys || {}).twitchId || '' }, { t: 'field', label: 'Twitch · Client Secret', key: 'sk:twitchSecret', value: (P.streamKeys || {}).twitchSecret || '', secret: 1 },
+        { t: 'field', label: 'Kick · Client ID', key: 'sk:kickId', value: (P.streamKeys || {}).kickId || '' }, { t: 'field', label: 'Kick · Client Secret', key: 'sk:kickSecret', value: (P.streamKeys || {}).kickSecret || '', secret: 1 }] });
+      sec.push({ title: 'Cuenta', rows: [{ t: 'buttons', label: u ? (u.email || '') + (admin ? ' · Superadministrador' : ' · Usuario') : 'Sin iniciar sesión', btns: u ? [{ l: 'Sincronizar ahora', act: 'syncNow' }, { l: 'Cerrar sesión', act: 'loginOut', web: 1 }] : [{ l: 'Iniciar sesión', act: 'nav', arg: 'login', web: 1 }] },
+        { t: 'buttons', label: 'Nombre de este dispositivo: ' + (P.deviceName || ''), btns: [{ l: 'Cambiar', act: 'deviceName', web: 1 }] }] });
+      if (A.natReply) A.natReply('settings', JSON.stringify(sec));
+    },
+    natDo: function (j) { try { var o = JSON.parse(j); var f = ACT[o.act]; if (f) f(o.arg == null ? '' : o.arg); } catch (e) {} setTimeout(function () { ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); }, 400); },
+    natGoSet: function (tab) { MV.go('settings', tab); },
+    natSetKey: function (j) {
+      try { var o = JSON.parse(j), k = o.key, v = String(o.value || '').trim();
+        if (k.indexOf('sk:') === 0) { P.streamKeys = P.streamKeys || {}; P.streamKeys[k.slice(3)] = v; if (MV.streamReset) MV.streamReset(); } else P[k] = v;
+        MV.savePrefs(); if (MV.acct && MV.acct.isAdmin && MV.acct.isAdmin() && MV.acct.publishConfig) MV.acct.publishConfig(); MV.toast('Clave guardada');
+      } catch (e) {}
+      setTimeout(function () { ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); }, 300);
+    },
+    natProfileSave: function (j) {
+      try { var o = JSON.parse(j), p = S.profiles.find(function (x) { return x.id === o.id; });
+        if (!p) { p = { id: 'p' + Date.now().toString(36) }; S.profiles.push(p); }
+        p.name = String(o.name || '').trim() || 'Perfil'; if (o.avatar) p.avatar = o.avatar; p.kids = !!o.kids; if (o.pin != null) p.pin = o.pin; p.updatedAt = Date.now();
+        MV.saveProfiles(); MV.toast('Perfil guardado');
+      } catch (e) {}
+      setTimeout(function () { ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); }, 300);
+    },
+    natProfileDel: function (id) {
+      S.profiles = S.profiles.filter(function (x) { return x.id !== id; }); MV.saveProfiles(); try { localStorage.removeItem('mv:pdata:' + id); } catch (e) {}
+      if (S.pid === id) { S.pid = null; MV.save('pid', null); }
+      setTimeout(function () { ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); }, 300);
+    },
     // Código QR para el celular (mando o enviar juegos), carpetas de juegos y descargar desde enlace, pedidos por la versión de TV
     natQr: function (kind) {
       var out = { msg: '' };

@@ -324,6 +324,13 @@
   /** La tienda de la versión de TV ve qué está instalado y cuánto va cada descarga */
   var natT = 0;
   function natPush() { try { if (A && A.natStore) A.natStore(JSON.stringify({ inst: Object.keys(ST.inst), busy: busy })); } catch (e) {} }
+  /** Catálogo completo (la lista pública + las carpetas que publicaste) para la tienda de la versión de TV */
+  function natCat() {
+    try { if (A && A.natReply) A.natReply('storeCat', JSON.stringify(allCat().filter(function (g) { return g.tipo !== 'dlc'; }).map(function (g) {
+      var pt = g.portada || ''; if (IARX.test(pt)) pt = ''; var img = ''; try { img = pt ? media(pt) : ''; } catch (e) {}
+      return { id: g.id, nombre: g.nombre || '', portada: /^https?:/.test(img) ? img : '', sistema: (sysOf(g.sistema) || {}).name || g.sistema || '', categoria: g.categoria || '', corto: g.corto || g.descripcion || '', formato: g.formato || '' };
+    }))); } catch (e) {}
+  }
   function paint(g) {
     clearTimeout(natT); natT = setTimeout(natPush, 250);
     var el = document.getElementById('tdB-' + g.id); if (el) el.innerHTML = btnHtml(g);
@@ -701,7 +708,7 @@
     tdOpen: function (id) { var g = byId(id); if (g) detail(g); },
     // Desde la versión de TV: descargar sin abrir esta versión, y jugar volviendo allá al cerrar
     natTdGet: function (id) { load().then(function () { var g = byId(id); if (!g) return; Promise.resolve(install(g)).then(function () { natPush(); setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); }, 4000); }); }); },
-    natTdState: function () { load().then(natPush); },
+    natTdState: function () { load().then(function () { natPush(); natCat(); }); },
     natTdDel: function (id) { load().then(function () { var g = byId(id); if (g) Promise.resolve(uninstall(g)).then(function () { natPush(); setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); }, 3000); }); }); },
     natTdPlay: function (id) { load().then(function () { var g = byId(id); if (g) { MV._mvNat = true; play(g); } }); },
     // Desde la tienda de la versión de TV: abre la tienda con ese juego (carga la lista si hace falta)

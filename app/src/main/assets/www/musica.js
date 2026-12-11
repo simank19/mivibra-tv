@@ -92,6 +92,9 @@
     }
     return Promise.resolve(u);
   }
+  /** Para la versión de TV: la lista de canciones de MiVibra y el enlace real de una canción */
+  MV.natMusicData = function () { return raw().slice(0, 5000).map(function (s) { return { id: s.id, t: s.t || '', a: s.a || '', al: s.al || '', c: s.c || '', u: s.u || '', z: s.z ? 1 : 0, k: kept()[keyOf(s)] ? 1 : 0 }; }); };
+  MV.natSongSrc = function (id) { var s = songBy(id); if (!s) return Promise.reject(new Error('No está')); return srcOf(s); };
   function track(s) { return { kind: 'music', title: s.t, artist: s.a || '', sub: [s.a, s.al].filter(Boolean).join(' · '), art: s.c || '', url: uOf(s), src: function () { return srcOf(s); }, mv: s.id }; }
   /** Canciones de MiVibra en tus listas o en la cola: se abren con su enlace real (o la descargada, sin internet) */
   MV.trackSrc = function (t) {

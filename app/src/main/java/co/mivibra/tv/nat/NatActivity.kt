@@ -1686,13 +1686,104 @@ private fun MusicScreen(pid: String, onBack: () -> Unit) {
     BackHandler { onBack() }
     var q by rememberSaveable { mutableStateOf("") }
     var sent by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf("store") }
+    LaunchedEffect(Unit) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natMusic&&MV.ACT.natMusic()") }
+    val data = remember(NatBus.data["music"]) { try { JSONObject(NatBus.data["music"] ?: "{}") } catch (_: Exception) { JSONObject() } }
     Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
         SearchHead("Música", "Buscar canciones o artistas…", q, { q = it }, { sent = q.trim() }, onBack) {
+            Pill("MiVibra Music Store", tab == "store") { tab = "store" }
+            Pill("Mi música", tab == "mine") { tab = "mine" }
+            Pill("Música libre", tab == "free") { tab = "free" }
             Pill("YouTube Music", false) { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://music.youtube.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
-            Pill("MiVibra Music Store", false) { openWeb(ctx, "nav|music", pid) }
         }
-        Text(if (sent.isEmpty()) "Lo más escuchado hoy · música libre de Audius" else "Resultados para «$sent»", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-        CardList("music:$sent", { NatMedia.music(sent) }, "Sin canciones.") { l, i -> play(ctx, l.map { Triple(it.url, it.title, it.sub) }, i, false, null) }
+        when (tab) {
+            "store" -> StoreMusic(data, q.trim())
+            "mine" -> MyMusic(data, q.trim())
+            else -> {
+                Text(if (sent.isEmpty()) "Lo más escuchado hoy · música libre de Audius" else "Resultados para «$sent»", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                CardList("music:$sent", { NatMedia.music(sent) }, "Sin canciones.") { l, i -> play(ctx, l.map { Triple(it.url, it.title, it.sub) }, i, false, null) }
+            }
+        }
+    }
+}
+
+/** Enlace que el reproductor abre directo (Drive, Dropbox, enlace normal); MEGA, MediaFire y álbumes los prepara la app */
+private fun songDirect(u: String, z: Boolean): String? {
+    if (z || u.isBlank() || Regex("mediafire\\.com/|^mega:|mega\\.(nz|co\\.nz)/", RegexOption.IGNORE_CASE).containsMatchIn(u)) return null
+    Regex("(?:drive|docs)\\.google\\.com/(?:file/d/|open\\?id=|uc\\?(?:[^#]*&)?id=)([\\w-]{10,})").find(u)?.let { return "https://drive.usercontent.google.com/download?id=" + it.groupValues[1] + "&export=download&confirm=t" }
+    Regex("drive\\.usercontent\\.google\\.com/[^?]*\\?(?:[^#]*&)?id=([\\w-]{10,})").find(u)?.let { return "https://drive.usercontent.google.com/download?id=" + it.groupValues[1] + "&export=download&confirm=t" }
+    if (u.contains("dropbox.com/")) return u.replace(Regex("[?&]dl=0"), "") + (if (u.contains('?')) "&" else "?") + "raw=1"
+    return if (u.startsWith("http")) u else null
+}
+/** Archivo del equipo (la app lo pasa como enlace interno con la ruta en base64) */
+private fun localMedia(u: String): String {
+    val m = Regex("appassets\\.androidplatform\\.net/media/([A-Za-z0-9_-]+)\\.").find(u) ?: return u
+    return try { val p = String(android.util.Base64.decode(m.groupValues[1], android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING), Charsets.UTF_8); if (p.startsWith("/")) "file://$p" else p } catch (_: Exception) { u }
+}
+
+@Composable
+private fun StoreMusic(data: JSONObject, q: String) {
+    val ctx = LocalContext.current
+    val all = remember(data) { val a = data.optJSONArray("store") ?: JSONArray(); (0 until a.length()).map { a.getJSONObject(it) } }
+    var album by rememberSaveable { mutableStateOf("") }
+    var wait by remember { mutableStateOf("") }
+    // Respuesta de la app con el enlace real de la canción elegida
+    val reply = if (wait.isNotEmpty()) NatBus.data["song:$wait"] else null
+    LaunchedEffect(reply) {
+        val r = reply ?: return@LaunchedEffect
+        val o = JSONObject(r); val id = wait; wait = ""; NatBus.data.remove("song:$id")
+        val l = NatBus.data["queue"]?.let { JSONArray(it) } ?: return@LaunchedEffect
+        if (o.optString("err").isNotBlank()) { android.widget.Toast.makeText(ctx, o.optString("err"), android.widget.Toast.LENGTH_LONG).show(); return@LaunchedEffect }
+        val q2 = ArrayList<Triple<String, String, String>>(); var idx = 0
+        for (k in 0 until l.length()) { val s = l.getJSONObject(k)
+            val u = if (s.optString("id") == id) localMedia(o.optString("u")) else songDirect(s.optString("u"), s.optInt("z") == 1 || s.optInt("k") == 1) ?: continue
+            if (s.optString("id") == id) idx = q2.size
+            q2.add(Triple(u, s.optString("t"), listOf(s.optString("a"), s.optString("al")).filter { it.isNotBlank() }.joinToString(" · ")))
+        }
+        if (q2.isNotEmpty()) play(ctx, q2, idx, false, null)
+    }
+    if (NatBus.data["music"] == null) { Text("Cargando la música…", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    if (all.isEmpty()) { Text("Todavía no hay canciones en MiVibra Music Store.", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    val albums = remember(all) { all.map { it.optString("al") }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(60) }
+    val shown = all.filter { (album.isEmpty() || it.optString("al") == album) && (q.isEmpty() || (it.optString("t") + " " + it.optString("a") + " " + it.optString("al")).contains(q, true)) }
+    if (wait.isNotEmpty()) Text("Preparando la canción…", color = ACCENT, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
+    if (albums.isNotEmpty()) LazyRow(contentPadding = PaddingValues(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Pill("Todas · ${all.size}", album.isEmpty()) { album = "" } }
+        items(albums, key = { it }) { a -> Pill(a, album == a) { album = a } }
+    }
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(shown.size, key = { shown[it].optString("id") + it }) { i -> val s = shown[i]
+            ArtCard(s.optString("t"), s.optString("a"), s.optString("c")) {
+                val id = s.optString("id")
+                NatBus.data["queue"] = JSONArray(shown.drop(i).take(80)).toString()
+                val direct = songDirect(s.optString("u"), s.optInt("z") == 1 || s.optInt("k") == 1)
+                if (direct != null) { NatBus.data["song:$id"] = JSONObject().put("u", direct).toString(); wait = id }
+                else { wait = id; co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natSong&&MV.ACT.natSong(" + JSONObject.quote(id) + ")") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyMusic(data: JSONObject, q: String) {
+    val ctx = LocalContext.current
+    val all = remember(data) { val a = data.optJSONArray("local") ?: JSONArray(); (0 until a.length()).map { a.getJSONObject(it) } }
+    var folder by rememberSaveable { mutableStateOf("") }
+    Row(Modifier.padding(bottom = 8.dp)) {
+        Pill(if (data.optBoolean("scanning")) "Buscando canciones…" else "⟳ Buscar mi música (memoria y USB)", data.optBoolean("scanning")) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natMusicScan&&MV.ACT.natMusicScan()") }
+    }
+    if (all.isEmpty()) { Text("No hay canciones guardadas en este equipo. Toca «Buscar mi música» para encontrar MP3, M4A, FLAC… en la memoria y las USB.", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    val folders = remember(all) { all.map { it.optString("s") }.distinct() }
+    LazyRow(contentPadding = PaddingValues(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Pill("Todas · ${all.size}", folder.isEmpty()) { folder = "" } }
+        items(folders, key = { it }) { f -> Pill(f, folder == f) { folder = f } }
+    }
+    val shown = all.filter { (folder.isEmpty() || it.optString("s") == folder) && (q.isEmpty() || it.optString("t").contains(q, true)) }
+    LazyColumn(contentPadding = PaddingValues(bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(shown.size) { i -> val t = shown[i]
+            Pill("♪  " + t.optString("t") + "  ·  " + t.optString("s"), false) { play(ctx, shown.drop(i).take(200).map { x -> Triple(localMedia(x.optString("u")), x.optString("t"), x.optString("s")) }, 0, false, null) }
+        }
     }
 }
 
@@ -1840,7 +1931,10 @@ private fun GameStore(pid: String, q: String) {
     var sel by remember { mutableStateOf<NatMedia.StoreGame?>(null) }
     LaunchedEffect(Unit) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdState&&MV.ACT.natTdState()") }
     LaunchedEffect(Unit) { if (all == null) try { val r = withContext(Dispatchers.IO) { NatMedia.store(ctx) }; Mem.m["store"] = r; all = r } catch (e: Exception) { all = emptyList(); err = "No se pudo abrir la tienda: " + (e.message ?: "sin conexión") } }
-    val l = all ?: run { Text("Cargando la tienda…", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
+    // Lo que manda la app incluye las carpetas que publicaste (no están en la lista pública)
+    val fromApp = remember(NatBus.data["storeCat"]) { NatBus.data["storeCat"]?.let { r -> try { val a = JSONArray(r); (0 until a.length()).map { a.getJSONObject(it) }.map {
+        NatMedia.StoreGame(it.optString("id"), it.optString("nombre"), it.optString("portada"), it.optString("sistema"), it.optString("categoria"), it.optString("corto"), it.optString("formato") == "rom") } } catch (_: Exception) { null } } }
+    val l = fromApp?.takeIf { it.isNotEmpty() } ?: all ?: run { Text("Cargando la tienda…", color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
     if (l.isEmpty()) { Text(err.ifBlank { "La tienda está vacía." }, color = Color(0xFFB8BCC4), fontSize = 16.sp); return }
     val g = sel
     if (g != null) {
@@ -1894,6 +1988,7 @@ private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit
     var msg by remember { mutableStateOf("") }
     var ad by remember { mutableStateOf(prefs.getBoolean("adblock", true)) }
     val lists = remember { try { val a = JSONArray(prefs.getString("lists", "[]")); (0 until a.length()).map { a.getJSONObject(it).optString("name").ifBlank { "Lista" } } } catch (_: Exception) { emptyList() } }
+    LaunchedEffect(Unit) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natSettings&&MV.ACT.natSettings()") }
     @Composable fun Sec(t: String, body: @Composable () -> Unit) {
         Column(Modifier.padding(bottom = 14.dp).fillMaxWidth().widthIn(max = 900.dp).background(Color(0x14FFFFFF), RoundedCornerShape(18.dp)).padding(18.dp)) {
             Text(t, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp)); body()
@@ -1937,10 +2032,13 @@ private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit
                 }
             }
         } }
-        item { Sec("Más ajustes") {
-            Text("Perfiles, temas, control parental, cuenta, claves de YouTube/Twitch/Kick y demás.", color = Color(0xFFC9CED6), fontSize = 15.sp)
-            Row(Modifier.padding(top = 10.dp)) { Pill("Abrir todos los ajustes", false) { openWeb(ctx, "nav|settings", pid) } }
-        } }
+        // Perfiles, tema, reproductor, control parental, claves y cuenta: la app describe cada opción y aquí se dibuja
+        val raw = NatBus.data["settings"]
+        val secs = try { JSONArray(raw ?: "[]") } catch (_: Exception) { JSONArray() }
+        if (raw == null) item { Text("Cargando más ajustes…", color = Color(0xFFB8BCC4), fontSize = 15.sp) }
+        for (si in 0 until secs.length()) { val sc = secs.optJSONObject(si) ?: continue
+            item(key = "set" + si) { Sec(sc.optString("title")) { val rows = sc.optJSONArray("rows") ?: JSONArray(); for (ri in 0 until rows.length()) SetRow(rows.getJSONObject(ri), pid) } }
+        }
         if (msg.isNotBlank()) item { Text(msg, color = Color(0xFF7BE0A0), fontSize = 15.sp) }
     }
 }
@@ -2135,5 +2233,103 @@ private fun DlPanel() {
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill(if (unzip) "✓ Descomprimir si es .zip" else "No descomprimir (arcade)", unzip) { unzip = !unzip }
         Pill("⬇ Descargar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natDl(" + JSONObject.quote(JSONObject().put("url", url.trim()).put("name", name.trim()).put("unzip", unzip).toString()) + ")") }
+    }
+}
+
+
+private fun jsDo(act: String, arg: String = "") = co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natDo&&MV.ACT.natDo(" + JSONObject.quote(JSONObject().put("act", act).put("arg", arg).toString()) + ")")
+private fun assetImg(p: String) = if (p.startsWith("http") || p.startsWith("data:") || p.startsWith("file:")) p else "file:///android_asset/www/" + p.removePrefix("/")
+
+/** Una opción de Ajustes descrita por la app: botones de elección, botones, campo de texto o perfiles */
+@Composable
+private fun SetRow(r: JSONObject, pid: String) {
+    val ctx = LocalContext.current
+    when (r.optString("t")) {
+        "chips" -> {
+            var cur by remember(r.toString()) { mutableStateOf(r.optString("value")) }
+            Text(r.optString("label"), color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            val o = r.optJSONArray("opts") ?: JSONArray()
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(o.length()) { i -> val x = o.getJSONObject(i)
+                Pill(x.optString("l"), cur == x.optString("v")) { cur = x.optString("v"); jsDo(x.optString("act"), x.optString("arg")) } } }
+        }
+        "buttons" -> {
+            Text(r.optString("label"), color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            val b = r.optJSONArray("btns") ?: JSONArray()
+            Row { for (i in 0 until b.length()) { val x = b.getJSONObject(i)
+                Pill(x.optString("l"), false) { if (x.optInt("web") == 1) openWeb(ctx, x.optString("act") + "|" + x.optString("arg"), pid) else jsDo(x.optString("act"), x.optString("arg")) } } }
+        }
+        "field" -> {
+            var v by remember(r.optString("key")) { mutableStateOf(r.optString("value")) }
+            Text(r.optString("label"), color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(v, { v = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+                    visualTransformation = if (r.optInt("secret") == 1) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                    modifier = Modifier.weight(1f).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp))
+                Pill("Guardar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natSetKey(" + JSONObject.quote(JSONObject().put("key", r.optString("key")).put("value", v).toString()) + ")") }
+            }
+        }
+        "profiles" -> ProfilesEditor(r)
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ProfilesEditor(r: JSONObject) {
+    val ctx = LocalContext.current
+    val list = r.optJSONArray("list") ?: JSONArray()
+    val avs = r.optJSONArray("avatars")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+    var edit by remember { mutableStateOf<JSONObject?>(null) }
+    val e = edit
+    if (e == null) {
+        for (i in 0 until list.length()) { val p = list.getJSONObject(i)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                AsyncImage(ImageRequest.Builder(ctx).data(avatarModel(p.optString("avatar"))).build(), null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFF3EFEA)))
+                Column(Modifier.padding(start = 12.dp).width(260.dp)) {
+                    Text(p.optString("name"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text((if (p.optBoolean("kids")) "Infantil · " else "") + (if (p.optBoolean("pin")) "Con PIN" else "Sin PIN"), color = Color(0xFFA39C94), fontSize = 12.sp)
+                }
+                Pill("Editar", false) { edit = JSONObject(p.toString()) }
+            }
+        }
+        Row(Modifier.padding(top = 8.dp)) { Pill("+ Nuevo perfil", false) { edit = JSONObject().put("id", "").put("name", "").put("kids", false).put("avatar", avs.firstOrNull() ?: "") } }
+        return
+    }
+    var name by remember(e) { mutableStateOf(e.optString("name")) }
+    var kids by remember(e) { mutableStateOf(e.optBoolean("kids")) }
+    var av by remember(e) { mutableStateOf(e.optString("avatar")) }
+    var pin by remember(e) { mutableStateOf("") }
+    var pinMode by remember(e) { mutableStateOf("keep") }   // keep | set | remove
+    Column(Modifier.padding(top = 6.dp)) {
+        BasicTextField(name, { name = it }, singleLine = true, cursorBrush = SolidColor(ACCENT), textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp),
+            modifier = Modifier.fillMaxWidth().background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+            decorationBox = { inner -> if (name.isEmpty()) Text("Nombre del perfil", color = Color(0xFF8A8F98), fontSize = 18.sp); inner() })
+        Row(Modifier.padding(top = 8.dp)) { Pill(if (kids) "✓ Perfil infantil" else "Perfil infantil", kids) { kids = !kids } }
+        Text("Foto", color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(avs.size) { i -> val a = avs[i]
+            Surface(onClick = { av = a }, modifier = Modifier.size(60.dp), shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = if (assetImg(av) == assetImg(a)) ACCENT else Color(0xFFF3EFEA), focusedContainerColor = Color.White),
+                border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT)))) {
+                AsyncImage(ImageRequest.Builder(ctx).data(avatarModel(a)).build(), null, Modifier.fillMaxSize().padding(4.dp))
+            } } }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+            Pill("PIN: " + when (pinMode) { "set" -> "nuevo"; "remove" -> "quitar"; else -> if (e.optBoolean("pin")) "se mantiene" else "sin PIN" }, false) {
+                pinMode = when (pinMode) { "keep" -> "set"; "set" -> if (e.optBoolean("pin")) "remove" else "keep"; else -> "keep" } }
+            if (pinMode == "set") BasicTextField(pin, { v -> pin = v.filter { it.isDigit() }.take(8) }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp, letterSpacing = 6.sp),
+                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.padding(start = 8.dp).width(180.dp).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+                decorationBox = { inner -> if (pin.isEmpty()) Text("4 dígitos o más", color = Color(0xFF8A8F98), fontSize = 16.sp); inner() })
+        }
+        Row(Modifier.padding(top = 12.dp)) {
+            Pill("Guardar", false) {
+                val o = JSONObject().put("id", e.optString("id")).put("name", name).put("kids", kids).put("avatar", av)
+                when (pinMode) { "set" -> if (pin.length >= 4) o.put("pin", Profiles.hash(pin)); "remove" -> o.put("pin", "") }
+                co.mivibra.tv.MainActivity.runJs("MV.ACT.natProfileSave(" + JSONObject.quote(o.toString()) + ")"); edit = null
+            }
+            if (e.optString("id").isNotBlank()) Pill("Eliminar perfil", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natProfileDel(" + JSONObject.quote(e.optString("id")) + ")"); edit = null }
+            Pill("Cancelar", false) { edit = null }
+        }
     }
 }
