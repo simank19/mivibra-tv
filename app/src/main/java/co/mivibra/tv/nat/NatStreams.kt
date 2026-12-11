@@ -90,9 +90,8 @@ object NatStreams {
 
     /** Abre con el reproductor oficial: YouTube en su app (o su reproductor incrustado), Twitch y Kick con su reproductor incrustado */
     fun play(ctx: Context, tab: String, id: String) {
-        if (tab == "youtube") {
-            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
-        } else addFav(ctx, tab, id)
+        // YouTube se ve dentro de la app con su reproductor oficial incrustado; si el dueño del video no permite incrustarlo, se abre la app de YouTube
+        if (tab != "youtube") addFav(ctx, tab, id)
         ctx.startActivity(Intent(ctx, EmbedActivity::class.java).putExtra("tab", tab).putExtra("id", id))
     }
 }
@@ -109,7 +108,11 @@ class EmbedActivity : Activity() {
         web.settings.mediaPlaybackRequiresUserGesture = false
         web.webViewClient = WebViewClient(); web.webChromeClient = WebChromeClient()
         web.setBackgroundColor(android.graphics.Color.BLACK)
-        setContentView(web)
+        val root = android.widget.FrameLayout(this); root.addView(web)
+        hint = android.widget.TextView(this).apply { setTextColor(android.graphics.Color.WHITE); textSize = 18f; setPadding(36, 20, 36, 20)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(0xCC000000.toInt()); cornerRadius = 40f }; visibility = View.GONE }
+        root.addView(hint, android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = 60 })
+        setContentView(root)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -120,12 +123,45 @@ class EmbedActivity : Activity() {
             "youtube" -> "https://www.youtube.com/embed/$id?autoplay=1&playsinline=1"
             else -> "https://player.twitch.tv/?channel=$id&parent=$host&autoplay=true&muted=false"
         }
-        val html = "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head><body style='margin:0;background:#000;overflow:hidden'>" +
+        yt = tab == "youtube"; ytId = intent.getStringExtra("id").orEmpty()
+        val html = if (yt) ytPage(id) else "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head><body style='margin:0;background:#000;overflow:hidden'>" +
             "<iframe src='$src' allow='autoplay; fullscreen; encrypted-media; picture-in-picture' allowfullscreen style='border:0;width:100vw;height:100vh'></iframe></body></html>"
+        if (yt) web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface fun blocked() { runOnUiThread { openApp() } }
+            @android.webkit.JavascriptInterface fun state(s: String) { runOnUiThread { hint.text = s; hint.visibility = if (s.isBlank()) View.GONE else View.VISIBLE } }
+        }, "NatYT")
         web.loadDataWithBaseURL("https://$host/", html, "text/html", "utf-8", null)
     }
+    private var yt = false; private var ytId = ""; private lateinit var hint: android.widget.TextView
+    private fun openApp() {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytId"))) } catch (_: Exception) { android.widget.Toast.makeText(this, "Este video no se puede ver aquí", android.widget.Toast.LENGTH_LONG).show() }
+        finish()
+    }
+    /** Reproductor oficial de YouTube (API IFrame) manejado con el control remoto */
+    private fun ytPage(id: String) = """<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head>
+<body style='margin:0;background:#000;overflow:hidden'><div id=p></div>
+<script>
+var P,T=0;function st(s){NatYT.state(s);clearTimeout(T);if(s)T=setTimeout(function(){NatYT.state('')},1800)}
+function onYouTubeIframeAPIReady(){P=new YT.Player('p',{width:'100%',height:'100%',videoId:'$id',playerVars:{autoplay:1,playsinline:1,rel:0,fs:0},
+events:{onReady:function(e){e.target.playVideo();st('OK pausa · ◀ ▶ 10 s · ▲ ▼ volumen')},onError:function(e){if(e.data==101||e.data==150||e.data==153)NatYT.blocked();else st('No se pudo reproducir este video')}}});
+document.getElementById('p').style.cssText='position:fixed;inset:0;width:100vw;height:100vh'}
+function k(c){if(!P||!P.getPlayerState)return;var t=P.getCurrentTime()||0;
+if(c=='ok'){if(P.getPlayerState()==1){P.pauseVideo();st('Pausa')}else{P.playVideo();st('')}}
+else if(c=='l'){P.seekTo(Math.max(0,t-10),true);st('−10 s')}else if(c=='r'){P.seekTo(t+10,true);st('+10 s')}
+else if(c=='u'){P.unMute();P.setVolume(Math.min(100,P.getVolume()+10));st('Volumen '+P.getVolume())}else if(c=='d'){P.setVolume(Math.max(0,P.getVolume()-10));st('Volumen '+P.getVolume())}}
+</script><script src='https://www.youtube.com/iframe_api'></script></body></html>"""
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) { finish(); return true }
+        if (yt) {
+            val c = when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> "ok"
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> "l"
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "r"
+                KeyEvent.KEYCODE_DPAD_UP -> "u"; KeyEvent.KEYCODE_DPAD_DOWN -> "d"
+                else -> null
+            }
+            if (c != null) { web.evaluateJavascript("k('$c')", null); return true }
+        }
         return super.onKeyDown(keyCode, event)
     }
     override fun onPause() { super.onPause(); web.onPause() }
