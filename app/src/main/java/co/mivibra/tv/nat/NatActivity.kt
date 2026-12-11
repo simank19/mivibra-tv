@@ -2019,8 +2019,11 @@ private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit
             Text("Ajustes", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp)) } }
         item { Sec("Tus listas") {
             // Cada lista con cuántos títulos trajo, cuándo se leyó y si falló (así se ve si una no está cargando)
-            val st = remember(msg) { NatLoader.states(ctx) }
-            if (st.isEmpty()) Text("Aún no hay listas.", color = Color(0xFFC9CED6), fontSize = 15.sp)
+            // Se cuenta en segundo plano: con listas grandes contar en pantalla trababa Ajustes
+            val st0 by produceState<List<NatLoader.ListState>?>(null, msg) { value = withContext(kotlinx.coroutines.Dispatchers.IO) { try { NatLoader.states(ctx) } catch (_: Exception) { emptyList() } } }
+            val st = st0 ?: emptyList()
+            if (st0 == null) Text("Revisando tus listas…", color = Color(0xFFC9CED6), fontSize = 15.sp)
+            else if (st.isEmpty()) Text("Aún no hay listas.", color = Color(0xFFC9CED6), fontSize = 15.sp)
             val fmt = java.text.SimpleDateFormat("d MMM h:mm a", java.util.Locale("es", "CO"))
             st.forEach { s -> Row(Modifier.padding(vertical = 3.dp)) {
                 Text(s.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(260.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
