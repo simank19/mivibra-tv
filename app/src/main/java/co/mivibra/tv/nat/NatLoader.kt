@@ -79,6 +79,13 @@ object NatLoader {
     }
 
     private fun native(l: JSONObject) = l.optString("type") in setOf("", "m3u", "url", "file", "xtream", "stremio")
+    /** Estado de cada lista para Ajustes: nombre, tipo, títulos leídos, cuándo y el último error */
+    data class ListState(val name: String, val type: String, val count: Int, val at: Long, val err: String)
+    fun states(ctx: Context): List<ListState> {
+        val db = NatDb.get(ctx); val ls = lists(ctx); val counts = db.countByList()
+        return (0 until ls.length()).mapNotNull { ls.optJSONObject(it) }.map { l -> val k = key(l)
+            ListState(l.optString("name").ifBlank { "Lista" }, l.optString("type").ifBlank { "m3u" }, counts[k] ?: 0, db.meta("ts:$k")?.toLongOrNull() ?: 0L, db.meta("err:$k").orEmpty()) }
+    }
     private fun key(l: JSONObject) = l.optString("id").ifBlank { l.optString("url").ifBlank { l.optString("host") + l.optString("user") } }
 
     /** Carga las listas viejas o nuevas. progress(texto). Devuelve los errores por lista. */
@@ -101,10 +108,10 @@ object NatLoader {
                     // Portales MAC, Stremio, plugins…: los arma la app y los pasa ya listos (importItems)
                     else -> continue
                 }
-                db.setMeta("ts:$k", System.currentTimeMillis().toString())
+                db.setMeta("ts:$k", System.currentTimeMillis().toString()); db.setMeta("err:$k", "")
                 l.optString("epg").takeIf { it.isNotBlank() }?.let { db.setMeta("epgurl:$k", it) }   // guía elegida a mano en la app
             } catch (e: Exception) {
-                errs.add(name + ": " + (e.message ?: "no se pudo leer"))
+                errs.add(name + ": " + (e.message ?: "no se pudo leer")); db.setMeta("err:$k", e.message ?: "no se pudo leer")
                 // Un servidor caído se vuelve a intentar en 3 horas (no cada vez que se abre la app); se sigue usando lo guardado
                 db.setMeta("ts:$k", (System.currentTimeMillis() - MAX_AGE + 3 * 3600_000L).toString())
             }

@@ -279,6 +279,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
         }
         return out
     }
+    fun countByList(): Map<String, Int> = readableDatabase.rawQuery("SELECT list, COUNT(*) FROM items GROUP BY list", null).use { c -> val m = HashMap<String, Int>(); while (c.moveToNext()) m[c.getString(0) ?: ""] = c.getInt(1); m }
     fun sources(it: Item): List<Item> = cur("SELECT $COLS FROM items WHERE kind=? AND dk=(SELECT dk FROM items WHERE id=?) ORDER BY ord LIMIT 12", arrayOf(it.kind.toString(), it.id))
     /** Índice del buscador: se rehace al terminar de cargar las listas */
     fun rebuildFts() {

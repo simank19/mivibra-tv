@@ -2018,7 +2018,15 @@ private fun SettingsScreen(pid: String, onReload: () -> Unit, onBack: () -> Unit
             Pill("‹ Volver", false) { onBack() }
             Text("Ajustes", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp)) } }
         item { Sec("Tus listas") {
-            Text(if (lists.isEmpty()) "Aún no hay listas. Agrégalas en «Más ajustes»." else lists.joinToString(" · "), color = Color(0xFFC9CED6), fontSize = 15.sp)
+            // Cada lista con cuántos títulos trajo, cuándo se leyó y si falló (así se ve si una no está cargando)
+            val st = remember(msg) { NatLoader.states(ctx) }
+            if (st.isEmpty()) Text("Aún no hay listas.", color = Color(0xFFC9CED6), fontSize = 15.sp)
+            val fmt = java.text.SimpleDateFormat("d MMM h:mm a", java.util.Locale("es", "CO"))
+            st.forEach { s -> Row(Modifier.padding(vertical = 3.dp)) {
+                Text(s.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(260.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(s.type, color = Color(0xFFA39C94), fontSize = 13.sp, modifier = Modifier.width(90.dp))
+                Text(java.text.NumberFormat.getIntegerInstance(java.util.Locale("es", "CO")).format(s.count) + " títulos", color = if (s.count > 0) Color(0xFF7BE0A0) else Color(0xFFFFB13D), fontSize = 13.sp, modifier = Modifier.width(130.dp))
+                Text(if (s.err.isNotBlank()) "Error: " + s.err else if (s.at > 0) "Leída " + fmt.format(java.util.Date(s.at)) else "Sin leer todavía", color = if (s.err.isNotBlank()) Color(0xFFFF8A80) else Color(0xFFA39C94), fontSize = 13.sp, maxLines = 2) } }
             Row(Modifier.padding(top = 10.dp)) { Pill("⟳ Actualizar listas ahora", false) { onReload(); msg = "Actualizando listas…" }; Pill("Agregar o quitar listas", false) { openWeb(ctx, "nav|settings", pid) } }
         } }
         item { Sec("Sinopsis, carátulas y actores (TMDB)") {
