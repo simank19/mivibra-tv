@@ -1972,7 +1972,7 @@ private fun GameStore(pid: String, q: String) {
                     val inst = g.id in NatStoreState.inst.value
                     val pct = NatStoreState.busy.value[g.id]
                     when {
-                        pct != null -> WhiteBtn("Descargando… $pct%") {}
+                        pct != null -> WhiteBtn(NatStoreState.label(g.id, pct)) {}
                         inst -> { WhiteBtn("▶ Jugar") { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdPlay&&MV.ACT.natTdPlay(" + JSONObject.quote(g.id) + ")") }
                             Spacer(Modifier.width(10.dp)); Pill("Desinstalar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdDel&&MV.ACT.natTdDel(" + JSONObject.quote(g.id) + ")") } }
                         else -> WhiteBtn("⬇ Obtener gratis") { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdGet&&MV.ACT.natTdGet(" + JSONObject.quote(g.id) + ")"); NatStoreState.start(g.id) }
@@ -2143,14 +2143,27 @@ private fun MoveGames(pid: String) {
 object NatStoreState {
     val inst = androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
     val busy = androidx.compose.runtime.mutableStateOf<Map<String, Int>>(emptyMap())
-    fun start(id: String) { busy.value = busy.value + (id to 0) }
+    /** MB bajados y velocidad (para descargas sin tamaño conocido) */
+    val got = androidx.compose.runtime.mutableStateOf<Map<String, Pair<Long, Long>>>(emptyMap())
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun start(id: String) { busy.value = busy.value + (id to 0); got.value = got.value - id }
+    fun bytes(id: String, n: Long, ms: Long) { if (n > 0) main.post { if (busy.value.containsKey(id)) got.value = got.value + (id to (n to ms)) } }
+    fun pct(id: String, p: Int) { main.post { if (busy.value.containsKey(id) && (busy.value[id] ?: 0) < p) busy.value = busy.value + (id to minOf(99, p)) } }
+    fun fail(id: String) { main.post { busy.value = busy.value - id; got.value = got.value - id } }
+    fun label(id: String, p: Int): String {
+        val g = got.value[id]
+        val mb = if (g != null) String.format(java.util.Locale.US, "%.1f MB", g.first / 1048576.0) else ""
+        return when { p > 0 && mb.isNotBlank() -> "Descargando… $p% · $mb"; p > 0 -> "Descargando… $p%"; mb.isNotBlank() -> "Descargando… $mb"; else -> "Conectando…" }
+    }
     fun update(json: String) {
         try {
             val o = JSONObject(json)
             val a = o.optJSONArray("inst"); inst.value = if (a == null) emptySet() else (0 until a.length()).map { a.optString(it) }.toSet()
             val b = o.optJSONObject("busy"); val m = HashMap<String, Int>()
             b?.keys()?.forEach { k -> m[k] = b.optInt(k) }
-            busy.value = m
+            // La app manda su avance; se queda el mayor entre el suyo y el que llega directo de la descarga
+            val old = busy.value; m.keys.forEach { k -> val o2 = old[k] ?: 0; if (o2 > (m[k] ?: 0)) m[k] = o2 }
+            busy.value = m; got.value = got.value.filterKeys { it in m }
         } catch (_: Exception) {}
     }
 }

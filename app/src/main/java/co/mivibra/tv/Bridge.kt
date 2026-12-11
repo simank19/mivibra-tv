@@ -100,8 +100,18 @@ class Bridge(private val a: MainActivity) {
 
     // ---------- Juegos que el superadministrador carga a la Tienda por enlace ----------
     /** Enlace de "ver" → enlace de descarga (Google Drive, Dropbox, GitHub). MEGA se descarga y descifra aparte. */
-    private fun storeFetch(id: String, url: String, dest: File, allowHtml: Boolean = false) =
-        Fetch.get(url, dest, allowHtml = allowHtml) { progress(id, it) }
+    /** Descarga de la Tienda: el avance va a la app y también directo a la tienda de la versión de TV.
+     *  Si el servidor no dice el tamaño (Drive, Archive…), se muestran los MB que ya bajaron. */
+    private val storeGidT = ThreadLocal<String>()
+    private fun storeFetch(id: String, url: String, dest: File, allowHtml: Boolean = false) {
+        val gid = storeGidT.get() ?: ""
+        val part = File(dest.path + ".part")
+        val t0 = System.currentTimeMillis()
+        val mon = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+        mon.scheduleAtFixedRate({ try { val n = maxOf(part.length(), dest.length()); co.mivibra.tv.nat.NatStoreState.bytes(gid, n, System.currentTimeMillis() - t0) } catch (_: Exception) {} }, 1, 1, java.util.concurrent.TimeUnit.SECONDS)
+        try { Fetch.get(url, dest, allowHtml = allowHtml) { progress(id, it); if (it >= 0) co.mivibra.tv.nat.NatStoreState.pct(gid, it) } }
+        finally { mon.shutdownNow() }
+    }
     /** .rar (también RAR 5) o .7z, por su firma */
     private fun arcKind(f: File): String? = try { f.inputStream().use { val b = ByteArray(6); val n = it.read(b)
         when {
@@ -133,6 +143,7 @@ class Bridge(private val a: MainActivity) {
                 val kind = o.getString("kind"); val url = o.getString("url")
                 val gid = o.getString("gid").replace(Regex("[^\\w-]"), "_")
                 val name = o.optString("name").ifBlank { gid }.replace(Regex("[\\\\/:*?\"<>|]"), "_").takeLast(120)
+                storeGidT.set(o.getString("gid"))
                 when (kind) {
                     "web" -> {
                         val tmp = File(File(a.cacheDir, "store").apply { mkdirs() }, "$gid.part")
@@ -178,7 +189,7 @@ class Bridge(private val a: MainActivity) {
                     }
                     else -> reply(id, false, "Este formato se instala en MiVibra para PC")
                 }
-            } catch (e: Exception) { reply(id, false, e.message ?: "No se pudo descargar") }
+            } catch (e: Exception) { try { co.mivibra.tv.nat.NatStoreState.fail(JSONObject(json).optString("gid")) } catch (_: Exception) {}; reply(id, false, e.message ?: "No se pudo descargar") }
         }
     }
 
