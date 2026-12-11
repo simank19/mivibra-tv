@@ -122,6 +122,16 @@
   MV.musicaFind = function (w) { return raw().filter(function (s) { var t = MV.norm([s.t, s.a, s.al, s.g].join(' ')); return w.every(function (x) { return t.indexOf(x) >= 0; }); }).map(track); };
   MV.musicaPage = function (pg) { sel.page = pg; sel.album = ''; sel.mix = ''; sel.artist = ''; };
   MV.musicaView = function () {
+    try { return musicaView0(); }
+    catch (e) {
+      // Si algo falla al armar la pantalla, vuelve al Inicio de Música en vez de quedarse sin abrir
+      try { console.error(e); } catch (e2) {}
+      var was = sel.album || sel.mix || sel.artist; sel.album = ''; sel.mix = ''; sel.artist = '';
+      if (was) { setTimeout(function () { MV.toast('No se pudo abrir esa sección' + (isAdmin() ? ': ' + (e && e.message) : ''), 4000); }, 50); try { return musicaView0(); } catch (e3) {} }
+      return '<div class="empty glass"><p class="muted">No se pudo mostrar la música' + (isAdmin() ? ': ' + esc(e && e.message) : '') + '</p></div>';
+    }
+  };
+  function musicaView0() {
     var full = raw();
     // Filtros: género, artista y álbum; y el orden
     var list = MV.flt ? MV.flt.apply('mus', full, [
@@ -149,9 +159,11 @@
     var kl = list.filter(isKept);
     var fl = favs().map(songBy).filter(Boolean);
     if (sel.album === '\u266B') {
-      var all = (MV.flt && (MV.load('flt', {}).mus || {})._sort) ? list : list.slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+      var all = (MV.flt && ((MV.load('flt', {}) || {}).mus || {})._sort) ? list : list.slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
       return adm + '<div class="btns" style="margin:0 0 12px"><button class="btn ghost sm f" data-act="muAlbum" data-arg="">← Álbumes</button><button class="btn sm f" data-act="muAllPlay">Escuchar todo</button><button class="btn ghost sm f" data-act="muShuffle" data-arg="">Aleatorio</button></div>' +
         fbar + '<h2>Todas las canciones · ' + all.length + '</h2><p class="muted">Arma tus propias listas con ⋯ › Añadir a una lista.</p><div class="tracks">' + all.slice(0, ALLN).map(function (s2) {
+          // Una canción con datos raros no puede dejar la lista sin abrir
+          if (!s2 || s2.id == null) return '';
           return '<div class="mu-row"><button class="track f" data-act="muAllPlay" data-arg="' + esc(s2.id) + '"><div class="art" style="--h:' + MV.hue(s2.t) + '">' + (s2.c ? '<img loading="lazy" src="' + esc(s2.c) + '" alt="" onerror="this.remove()">' : '') + '</div><div class="t"><b>' + esc(s2.t) + '</b><span>' + (isFav(s2) ? '♥ ' : '') + (isKept(s2) ? '⬇ ' : '') + esc([s2.a, s2.al].filter(Boolean).join(' · ')) + '</span></div></button><button class="mu-more f" data-act="muMore" data-arg="' + esc(s2.id) + '" aria-label="Más opciones">⋯</button></div>';
         }).join('') + '</div>' + (all.length > ALLN ? '<button class="btn ghost more f" data-act="muAllMore">Ver más</button>' : '');
     }
