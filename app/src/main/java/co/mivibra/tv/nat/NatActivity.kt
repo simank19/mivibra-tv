@@ -1017,7 +1017,7 @@ private fun CollectionScreen(k: String, onOpen: (NatDb.Item) -> Unit, onKey: (St
             else -> {
                 val tag = k.removePrefix("tag:").toIntOrNull() ?: 0
                 var finding by remember(k) { mutableStateOf(false) }
-                if (finding) { SectionSearch(title.lowercase(), { q -> NatDb.get(ctx).search(q, 200, -1, tag) }, onOpen) { finding = false }; return@Column }
+                if (finding) { SectionSearch(title.lowercase(), { q -> NatDb.get(ctx).search(q, 200, -1, tag).let { l -> val have = l.map { NatTmdb.clean(it.name).first.lowercase() }.toSet(); l + (if (q.trim().length >= 3) (try { NatStremio.search(ctx, q.trim()) } catch (_: Exception) { emptyList() }).filter { NatTmdb.clean(it.name).first.lowercase() !in have } else emptyList()) } }, onOpen) { finding = false }; return@Column }
                 var groups by remember(k) { mutableStateOf<List<Pair<String, Int>>?>(null) }
                 LaunchedEffect(k) { groups = withContext(Dispatchers.IO) { NatDb.get(ctx).tagGroups(tag) } }
                 val g = groups
@@ -1365,7 +1365,7 @@ private fun SectionSearch(what: String, search: (String) -> List<NatDb.Item>, on
     var res by remember(what) { mutableStateOf<List<NatDb.Item>?>(null) }
     val fr = remember { FocusRequester() }
     BackHandler { onClose() }
-    LaunchedEffect(q) { if (q.trim().length < 2) { res = null; return@LaunchedEffect }; kotlinx.coroutines.delay(250); res = withContext(Dispatchers.IO) { search(q) } }
+    LaunchedEffect(q) { res = null; if (q.trim().length < 2) return@LaunchedEffect; kotlinx.coroutines.delay(250); res = withContext(Dispatchers.IO) { search(q) } }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); try { fr.requestFocus() } catch (_: Exception) {} }
     Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)) {
@@ -1377,6 +1377,7 @@ private fun SectionSearch(what: String, search: (String) -> List<NatDb.Item>, on
                 decorationBox = { inner -> if (q.isEmpty()) Text("Buscar en $what…", color = Color(0xFF8A8F98), fontSize = 20.sp); inner() })
         }
         val r = res
+        if (r == null && q.trim().length >= 2) Text("Buscando en tus listas y addons…", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(8.dp))
         if (r != null && r.isEmpty()) Text("Sin resultados en $what.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(8.dp))
         LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
