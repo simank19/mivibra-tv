@@ -202,9 +202,26 @@ jobs:
           PY
           sed "s/__VER__/1.0.$N/" tvweb/config.xml > build-tv/samsung/config.xml
           sed "s/__VER__/1.0.$N/" tvweb/appinfo.json > build-tv/lg/appinfo.json
-          (cd build-tv/samsung && zip -qr ../MiVibraTV-Samsung.wgt .)
+          # App completa (la de siempre): queda como «Completa»
+          (cd build-tv/samsung && zip -qr ../MiVibraTV-Samsung-Completa.wgt .)
           npx -y -p @webos-tools/cli ares-package -n build-tv/lg -o build-tv
-          mv build-tv/co.mivibra.tv_*.ipk build-tv/MiVibraTV-LG.ipk
+          mv build-tv/co.mivibra.tv_*.ipk build-tv/MiVibraTV-LG-Completa.ipk
+          # App liviana hecha solo para LG y Samsung (películas, series, en vivo, música, radio, podcast, YouTube, Twitch, Kick, +18; sin juegos ni navegador)
+          for M in samsung lg; do
+            D=build-lite/$M; rm -rf $D; mkdir -p $D/vendor
+            cp tvlite/index.html tvlite/lite.js tvlite/lite.css $D/
+            cp app/src/main/assets/www/config.js $D/ 2>/dev/null || echo "window.MV_CONFIG={};" > $D/config.js
+            echo "window.MVL_VERSION='1.0.$N';" > $D/version.js
+            cp build-tv-vendor/hls.min.js build-tv-vendor/mpegts.js $D/vendor/
+            cp -r app/src/main/assets/www/avatars $D/avatars
+          done
+          cp build-tv/samsung/icon.png build-lite/samsung/icon.png
+          cp build-tv/lg/icon.png build-tv/lg/largeIcon.png build-lite/lg/
+          sed "s/__VER__/1.0.$N/" tvweb/config.xml > build-lite/samsung/config.xml
+          sed "s/__VER__/1.0.$N/" tvweb/appinfo.json > build-lite/lg/appinfo.json
+          (cd build-lite/samsung && zip -qr ../../build-tv/MiVibraTV-Samsung.wgt .)
+          npx -y -p @webos-tools/cli ares-package -n build-lite/lg -o build-lite
+          mv build-lite/co.mivibra.tv_*.ipk build-tv/MiVibraTV-LG.ipk
           ls -la build-tv
 
       - name: Armar Roku (.zip)
@@ -216,4 +233,6 @@ jobs:
           files: |
             build-tv/MiVibraTV-Samsung.wgt
             build-tv/MiVibraTV-LG.ipk
+            build-tv/MiVibraTV-Samsung-Completa.wgt
+            build-tv/MiVibraTV-LG-Completa.ipk
             build-tv/MiVibraTV-Roku.zip
