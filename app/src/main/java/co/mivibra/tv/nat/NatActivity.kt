@@ -67,7 +67,13 @@ class NatActivity : ComponentActivity() {
         val pos = o.optLong("position"); val dur = o.optLong("duration")
         Thread { NatDb.get(this).saveProgress(p.item, q.first, q.third, pos, dur); runOnUiThread { NatPlay.tick.intValue++ } }.start()
     }
+    // Elegir carpeta de juegos con el selector de Android (queda con permiso permanente)
+    private val pickTree = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natRootAdd&&MV.ACT.natRootAdd(" + JSONObject.quote(uri.toString()) + ")") }
+    }
     companion object {
+        @Volatile var pickFolder: (() -> Unit)? = null
         @Volatile var open = false
         /** La app normal está abierta solo para una sección (Música, Juegos…): no carga el catálogo y al volver regresa aquí */
         @Volatile var webLite = false
@@ -88,6 +94,7 @@ class NatActivity : ComponentActivity() {
         NatTheme.load(this)
         co.mivibra.tv.MainActivity.syncNative()
         NatPlay.launch = { playerResult.launch(it) }
+        pickFolder = { try { pickTree.launch(null) } catch (_: Exception) { android.widget.Toast.makeText(this, "Este equipo no tiene selector de carpetas: usa la lista de unidades.", android.widget.Toast.LENGTH_LONG).show() } }
         setContent { NatApp(onClose = { finish() }) }
     }
     override fun onDestroy() { super.onDestroy(); NatPlay.launch = null; open = false }
@@ -1953,7 +1960,7 @@ private fun GameStore(pid: String, q: String) {
                     val pct = NatStoreState.busy.value[g.id]
                     when {
                         pct != null -> WhiteBtn("Descargando… $pct%") {}
-                        inst -> { WhiteBtn("▶ Jugar") { openWeb(ctx, "natTdPlay|" + g.id, pid) }
+                        inst -> { WhiteBtn("▶ Jugar") { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdPlay&&MV.ACT.natTdPlay(" + JSONObject.quote(g.id) + ")") }
                             Spacer(Modifier.width(10.dp)); Pill("Desinstalar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdDel&&MV.ACT.natTdDel(" + JSONObject.quote(g.id) + ")") } }
                         else -> WhiteBtn("⬇ Obtener gratis") { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natTdGet&&MV.ACT.natTdGet(" + JSONObject.quote(g.id) + ")"); NatStoreState.start(g.id) }
                     }
@@ -2075,6 +2082,7 @@ private fun playNowPublic(ctx: android.content.Context, t: Triple<String, String
 
 
 // ---------------- MiVibra Movimiento: deportes con tu cuerpo (el celular hace de cámara o de mando) ----------------
+private const val MOVE_BASE = "https://simank19.github.io/mivibra-tv/movimiento/"
 private val MOVE = listOf(
     Triple("Baile", "Tus canciones", "baile/"), Triple("Carrera loca", "Poderes y trampas", "carrera/"), Triple("Tiro con arco", "Con viento", "arco/"),
     Triple("Boxeo", "3 asaltos", "boxeo/"), Triple("200 m con vallas", "Hasta 4 corredores", "vallas/"), Triple("100 m planos", "Hasta 4 corredores", "planos/"),
@@ -2088,11 +2096,11 @@ private val MOVE = listOf(
 private fun MoveGames(pid: String) {
     val ctx = LocalContext.current
     Text("Juega con tu cuerpo: el celular hace de cámara (el video nunca sale del teléfono) o de mando.", color = Color(0xFFC9CED6), fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
-    Row(Modifier.padding(bottom = 10.dp)) { Pill("Crear o editar mi avatar", false) { openWeb(ctx, "natMv|muneco/", pid) } }
+    Row(Modifier.padding(bottom = 10.dp)) { Pill("Crear o editar mi avatar", false) { GameWebActivity.open(ctx, MOVE_BASE + "muneco/?q=0") } }
     LazyVerticalGrid(GridCells.Adaptive(220.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(MOVE.size, key = { MOVE[it].third }) { i -> val (n, d, p) = MOVE[i]
-            Surface(onClick = { openWeb(ctx, "natMv|$p", pid) }, modifier = Modifier.height(96.dp),
+            Surface(onClick = { GameWebActivity.open(ctx, MOVE_BASE + p + "?q=0") }, modifier = Modifier.height(96.dp),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
                 colors = ClickableSurfaceDefaults.colors(containerColor = Color.hsv((i * 47f) % 360f, .55f, .45f), focusedContainerColor = Color.hsv((i * 47f) % 360f, .55f, .62f)),
                 border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, ACCENT))),
@@ -2181,7 +2189,7 @@ private fun EmuSettings(pid: String, onBack: () -> Unit) {
 
 
 /** Respuestas de la app (código QR, carpetas…) */
-object NatBus { val data = androidx.compose.runtime.mutableStateMapOf<String, String>() }
+object NatBus { val data = androidx.compose.runtime.mutableStateMapOf<String, String>(); @Volatile var listener: ((String, String) -> Unit)? = null }
 
 @Composable
 private fun QrPanel(kind: String) {
@@ -2218,7 +2226,7 @@ private fun RootsPanel(pid: String) {
             Text(p + (if (r.optBoolean("readable")) "" else " · sin permiso"), color = Color(0xFF8A8F98), fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
         }
     }
-    Row(Modifier.padding(top = 10.dp)) { Pill("Elegir otra carpeta…", false) { openWeb(ctx, "pickRomFolder", pid) } }
+    Row(Modifier.padding(top = 10.dp)) { Pill("Elegir otra carpeta…", false) { NatActivity.pickFolder?.invoke() } }
 }
 
 @Composable
@@ -2270,6 +2278,83 @@ private fun SetRow(r: JSONObject, pid: String) {
             }
         }
         "profiles" -> ProfilesEditor(r)
+        "parentpin" -> {
+            var pin by remember { mutableStateOf("") }
+            Text(r.optString("label") + " · se pide para salir de un perfil infantil o darle más tiempo", color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) { NumField(pin, { pin = it }, "Nuevo PIN (4 dígitos o más)")
+                Pill("Guardar PIN", false) { if (pin.length >= 4) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natParentPin(" + JSONObject.quote(Profiles.hash(pin)) + ")"); pin = "" } } }
+        }
+        "kidsgroups" -> KidsGroups(r)
+        "adult" -> {
+            var user by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }; var pin by remember { mutableStateOf("") }
+            Text(r.optString("label"), color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            if (r.optInt("has") == 1) Row(verticalAlignment = Alignment.CenterVertically) { TxtField(pass, { pass = it }, "Contraseña del usuario +18", true)
+                Pill("Eliminar usuario +18", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natAdultDel(" + JSONObject.quote(pass) + ")"); pass = "" } }
+            else Column {
+                TxtField(user, { user = it }, "Usuario", false); TxtField(pass, { pass = it }, "Contraseña (mínimo 8)", true)
+                Row(verticalAlignment = Alignment.CenterVertically) { NumField(pin, { pin = it.take(4) }, "PIN rápido (4 dígitos)")
+                    Pill("Crear usuario +18", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natAdultCreate(" + JSONObject.quote(JSONObject().put("user", user.trim()).put("pass", pass).put("pin", pin).toString()) + ")") } }
+            }
+        }
+        "account" -> LoginRow(r)
+        "devname" -> {
+            var v by remember(r.optString("value")) { mutableStateOf(r.optString("value")) }
+            Text(r.optString("label") + " · se muestra en «Continúa donde lo dejaste»", color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) { TxtField(v, { v = it }, "Ej: TV de la sala", false); Pill("Guardar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natDeviceName(" + JSONObject.quote(v) + ")") } }
+        }
+    }
+}
+
+@Composable
+private fun TxtField(v: String, on: (String) -> Unit, hint: String, secret: Boolean) = BasicTextField(v, on, singleLine = true, cursorBrush = SolidColor(ACCENT),
+    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
+    visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+    modifier = Modifier.padding(vertical = 4.dp).widthIn(min = 280.dp, max = 520.dp).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+    decorationBox = { inner -> if (v.isEmpty()) Text(hint, color = Color(0xFF8A8F98), fontSize = 16.sp); inner() })
+@Composable
+private fun NumField(v: String, on: (String) -> Unit, hint: String) = BasicTextField(v, { x -> on(x.filter { it.isDigit() }.take(8)) }, singleLine = true, cursorBrush = SolidColor(ACCENT),
+    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp, letterSpacing = 6.sp),
+    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+    modifier = Modifier.padding(vertical = 4.dp).width(260.dp).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+    decorationBox = { inner -> if (v.isEmpty()) Text(hint, color = Color(0xFF8A8F98), fontSize = 15.sp, letterSpacing = 0.sp); inner() })
+
+/** Categorías de tus listas que ven los perfiles infantiles */
+@Composable
+private fun KidsGroups(r: JSONObject) {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val cur = remember(r.toString()) { val a = r.optJSONArray("value") ?: JSONArray(); mutableStateListOf<String>().apply { for (i in 0 until a.length()) add(a.optString(i)) } }
+    Text("Categorías infantiles elegidas: " + (if (cur.isEmpty()) "ninguna (se detectan solas)" else cur.take(6).joinToString(" · ") + (if (cur.size > 6) " y ${cur.size - 6} más" else "")), color = Color(0xFFC9CED6), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    if (!open) { Row { Pill("Elegir categorías", false) { open = true } }; return }
+    val groups = remember { val db = NatDb.get(ctx); (db.groups(NatDb.MOVIE) + db.groups(NatDb.SERIES) + db.groups(NatDb.LIVE)).map { it.first }.distinct().sorted() }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) { items(groups.size) { i -> val g = groups[i]
+        Pill(if (g in cur) "✓ $g" else g, g in cur) { if (g in cur) cur.remove(g) else cur.add(g) } } }
+    Row(Modifier.padding(top = 6.dp)) {
+        Pill("Guardar categorías", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natKidsGroups(" + JSONObject.quote(JSONArray(cur.toList()).toString()) + ")"); open = false }
+        Pill("Cancelar", false) { open = false }
+    }
+}
+
+/** Cuenta: iniciar sesión con el código de Google (en el celular) o cerrar sesión */
+@Composable
+private fun LoginRow(r: JSONObject) {
+    val o = remember(NatBus.data["login"]) { try { JSONObject(NatBus.data["login"] ?: "{}") } catch (_: Exception) { JSONObject() } }
+    var asking by remember { mutableStateOf(false) }
+    Text(r.optString("label"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+    if (r.optInt("in") == 1) { Row { Pill("Sincronizar ahora", false) { jsDo("syncNow") }; Pill("Cerrar sesión", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natLogout()") } }; return }
+    when {
+        asking && o.optString("code").isNotBlank() && o.optInt("done") == 0 -> Column {
+            Text("En tu celular o computador abre:", color = Color(0xFFC9CED6), fontSize = 15.sp)
+            Text(o.optString("url"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Text("y escribe este código:", color = Color(0xFFC9CED6), fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(o.optString("code"), color = ACCENT, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+            Row(Modifier.padding(top = 8.dp)) { Pill("Cancelar", false) { co.mivibra.tv.MainActivity.runJs("MV.ACT.natLoginStop()"); asking = false } }
+        }
+        asking && o.optString("err").isNotBlank() -> { Text(o.optString("err"), color = Color(0xFFFFB13D), fontSize = 15.sp); Row { Pill("Intentar de nuevo", false) { NatBus.data.remove("login"); co.mivibra.tv.MainActivity.runJs("MV.ACT.natLogin()") } } }
+        asking && o.optInt("done") == 1 -> Text("¡Listo! Sesión iniciada. Cargando tus datos…", color = Color(0xFF7BE0A0), fontSize = 15.sp)
+        asking -> Text("Pidiendo el código…", color = Color(0xFFB8BCC4), fontSize = 15.sp)
+        else -> Row { Pill("Iniciar sesión con Google", false) { NatBus.data.remove("login"); asking = true; co.mivibra.tv.MainActivity.runJs("MV.ACT.natLogin()") } }
     }
 }
 

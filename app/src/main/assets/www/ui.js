@@ -4290,6 +4290,24 @@
       var n = 0; (function chk() { if (++n > 10) return; setTimeout(function () { if (MV.modalOpen && MV.modalOpen() && A && A.natShowWeb) A.natShowWeb(); else chk(); }, 600); })();
     },
     natBios: function () { ACT.importBios(); },
+    // ---------- Lo que antes pedía ventanas de esta versión, ahora con datos que manda la versión de TV ----------
+    natParentPin: function (h) { P.parentPin = h; MV.savePrefs(); MV.toast('PIN guardado'); ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); },
+    natKidsGroups: function (j) { try { P.kidsGroups = JSON.parse(j); MV._catVer = (MV._catVer || 0) + 1; MV.savePrefs(); MV.toast('Categorías infantiles guardadas'); } catch (e) {} ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); },
+    natAdultCreate: function (j) {
+      try { var o = JSON.parse(j); if (!o.user || String(o.pass || '').length < 8 || !/^\d{4}$/.test(o.pin || '')) { MV.toast('Usuario, contraseña de 8 o más y PIN de 4 dígitos'); return; }
+        Promise.all([MV.sha256(o.pass), MV.sha256(o.pin)]).then(function (h) { P.adult = { user: o.user, pass: h[0], pin: h[1] }; MV.savePrefs(); MV.toast('Usuario +18 creado'); ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); });
+      } catch (e) {}
+    },
+    natAdultDel: function (pass) { MV.sha256(pass || '').then(function (h) { if (!P.adult || h !== P.adult.pass) { MV.toast('Contraseña incorrecta'); return; } P.adult = null; S.adultUntil = 0; MV.savePrefs(); MV.toast('Usuario +18 eliminado'); ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); }); },
+    natDeviceName: function (v) { v = String(v || '').trim(); if (v) { P.deviceName = v.slice(0, 40); MV.savePrefs(); } ACT.natSettings(); },
+    natLogout: function () { MV.acct.signOut().then(function () { S.pid = null; MV.save('pid', null); ACT.natSettings(); if (A.natReply) A.natReply('login', JSON.stringify({ out: 1 })); }); },
+    natLogin: function () {
+      MV.acct.startCode(function (c) { if (A.natReply) A.natReply('login', JSON.stringify({ code: c.code, url: c.url })); })
+        .then(function () { if (A.natReply) A.natReply('login', JSON.stringify({ done: 1 })); MV.acct.waitUserData().then(function () { continueBoot(); setTimeout(function () { ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); }, 1500); }); })
+        .catch(function (e) { if (A.natReply) A.natReply('login', JSON.stringify({ err: (e && e.message) || 'No se pudo iniciar sesión' })); });
+    },
+    natLoginStop: function () { MV.acct.stopCode && MV.acct.stopCode(); },
+    natRootAdd: function (uri) { if (P.romRoots.indexOf(uri) < 0) P.romRoots.push(uri); MV.savePrefs(); ACT.natRoots(); },
     natMusic: function () { if (A.natReply) A.natReply('music', JSON.stringify({ store: MV.natMusicData ? MV.natMusicData() : [], local: (MUSIC.local || MV.load('musicCache', []) || []).slice(0, 3000).map(function (t) { return { t: t.title, s: t.sub || '', u: t.url }; }), scanning: !!MUSIC.scanning })); },
     natMusicScan: function () { scanMusic(); var n = 0; (function c() { if (++n > 30) return; setTimeout(function () { ACT.natMusic(); if (MUSIC.scanning) c(); }, 2000); })(); },
     natSong: function (id) { (MV.natSongSrc ? MV.natSongSrc(id) : Promise.reject(new Error('x'))).then(function (u) { A.natReply('song:' + id, JSON.stringify({ u: u })); }, function (e) { A.natReply('song:' + id, JSON.stringify({ err: e.message || 'No se pudo abrir' })); }); },
@@ -4305,14 +4323,15 @@
       var a = P.adult;
       sec.push({ title: 'Control parental', rows: [
         chips('Tiempo diario para perfiles infantiles', 'kidsLimit', [[30, '30 min'], [60, '60 min'], [90, '90 min'], [120, '120 min'], [0, 'Sin límite']], +P.kidsLimit),
-        { t: 'buttons', label: 'PIN parental: ' + (P.parentPin ? 'creado' : 'sin crear'), btns: [{ l: P.parentPin ? 'Cambiar PIN' : 'Crear PIN', act: 'setParentPin', web: 1 }, { l: 'Categorías infantiles', act: 'kidsGroups', web: 1 }] },
-        { t: 'buttons', label: a ? 'Usuario +18: ' + a.user : 'Usuario +18: sin crear', btns: a ? [{ l: 'Eliminar usuario +18', act: 'adultDelete', web: 1 }] : [{ l: 'Crear usuario +18', act: 'natGoSet', arg: 'parental', web: 1 }] }] });
+        { t: 'parentpin', label: 'PIN parental: ' + (P.parentPin ? 'creado' : 'sin crear') },
+        { t: 'kidsgroups', label: 'Categorías infantiles', value: P.kidsGroups || [] },
+        { t: 'adult', label: a ? 'Usuario +18: ' + a.user : 'Usuario +18: sin crear', has: a ? 1 : 0 }] });
       if (edit) sec.push({ title: 'Claves de servicios', rows: [
         { t: 'field', label: 'YouTube (API Key de Google)', key: 'ytKey', value: P.ytKey || '' },
         { t: 'field', label: 'Twitch · Client ID', key: 'sk:twitchId', value: (P.streamKeys || {}).twitchId || '' }, { t: 'field', label: 'Twitch · Client Secret', key: 'sk:twitchSecret', value: (P.streamKeys || {}).twitchSecret || '', secret: 1 },
         { t: 'field', label: 'Kick · Client ID', key: 'sk:kickId', value: (P.streamKeys || {}).kickId || '' }, { t: 'field', label: 'Kick · Client Secret', key: 'sk:kickSecret', value: (P.streamKeys || {}).kickSecret || '', secret: 1 }] });
-      sec.push({ title: 'Cuenta', rows: [{ t: 'buttons', label: u ? (u.email || '') + (admin ? ' · Superadministrador' : ' · Usuario') : 'Sin iniciar sesión', btns: u ? [{ l: 'Sincronizar ahora', act: 'syncNow' }, { l: 'Cerrar sesión', act: 'loginOut', web: 1 }] : [{ l: 'Iniciar sesión', act: 'nav', arg: 'login', web: 1 }] },
-        { t: 'buttons', label: 'Nombre de este dispositivo: ' + (P.deviceName || ''), btns: [{ l: 'Cambiar', act: 'deviceName', web: 1 }] }] });
+      sec.push({ title: 'Cuenta', rows: [{ t: 'account', label: u ? (u.email || '') + (admin ? ' · Superadministrador' : ' · Usuario') : 'Sin iniciar sesión', in: u ? 1 : 0 },
+        { t: 'devname', label: 'Nombre de este dispositivo', value: P.deviceName || '' }] });
       if (A.natReply) A.natReply('settings', JSON.stringify(sec));
     },
     natDo: function (j) { try { var o = JSON.parse(j); var f = ACT[o.act]; if (f) f(o.arg == null ? '' : o.arg); } catch (e) {} setTimeout(function () { ACT.natSettings(); if (MV.natSyncNow) MV.natSyncNow(); }, 400); },

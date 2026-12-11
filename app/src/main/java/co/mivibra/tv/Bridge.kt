@@ -216,7 +216,9 @@ class Bridge(private val a: MainActivity) {
     /** Hace falta elegir algo en la app (p. ej. la consola de un juego): se muestra un momento; al volver al Inicio regresa a la versión de TV */
     @JavascriptInterface fun natShowWeb() { a.runOnUiThread { co.mivibra.tv.nat.NatActivity.webLite = true; a.startActivity(android.content.Intent(a, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) } }
     /** Respuestas de la app a lo que pide la versión de TV (código QR, carpetas…) */
-    @JavascriptInterface fun natReply(key: String, json: String) { a.runOnUiThread { co.mivibra.tv.nat.NatBus.data[key] = json } }
+    @JavascriptInterface fun natReply(key: String, json: String) { co.mivibra.tv.nat.NatBus.listener?.invoke(key, json); a.runOnUiThread { co.mivibra.tv.nat.NatBus.data[key] = json } }
+    /** Juego web de la tienda: se abre en la pantalla de juegos de la versión de TV */
+    @JavascriptInterface fun natPlayUrl(url: String) { co.mivibra.tv.nat.GameWebActivity.open(a, url) }
     @JavascriptInterface fun natStore(json: String) { co.mivibra.tv.nat.NatStoreState.update(json) }
     @JavascriptInterface fun natSync(json: String) { co.mivibra.tv.nat.NatLoader.saveLists(a, json) }
     /** ¿Está abierta la versión nativa? (mientras tanto la app web no carga el catálogo) */

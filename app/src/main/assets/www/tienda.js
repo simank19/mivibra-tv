@@ -710,7 +710,11 @@
     natTdGet: function (id) { load().then(function () { var g = byId(id); if (!g) return; Promise.resolve(install(g)).then(function () { natPush(); setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); }, 4000); }); }); },
     natTdState: function () { load().then(function () { natPush(); natCat(); }); },
     natTdDel: function (id) { load().then(function () { var g = byId(id); if (g) Promise.resolve(uninstall(g)).then(function () { natPush(); setTimeout(function () { if (MV.natSyncNow) MV.natSyncNow(); }, 3000); }); }); },
-    natTdPlay: function (id) { load().then(function () { var g = byId(id); if (g) { MV._mvNat = true; play(g); } }); },
+    natTdPlay: function (id) { load().then(function () { var g = byId(id); if (!g) return;
+      // Juego web: lo abre la versión de TV en su propia pantalla; los demás (ROM, app, PC) se preparan aquí por detrás
+      if (!g.ext && A && A.natPlayUrl) { var dl = Object.keys(ST.inst).filter(function (k) { return ST.inst[k].de === g.id; }); var local = NATIVE && (g.archivos || []).every(function (f) { return ST.files[f.p]; });
+        A.natPlayUrl((local ? LOCAL : BASE) + g.ruta + (dl.length ? '?dlc=' + dl.join(',') : '')); return; }
+      MV._mvNat = true; play(g); }); },
     // Desde la tienda de la versión de TV: abre la tienda con ese juego (carga la lista si hace falta)
     natTd: function (id) { load().then(function () { MV.go('tienda'); setTimeout(function () { var g = byId(id); if (g) detail(g); }, 300); }); },
     tdGet: function (id) { var g = byId(id); if (g) install(g); },

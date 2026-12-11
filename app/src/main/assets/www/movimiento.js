@@ -116,6 +116,12 @@
     else if (/^online-/.test(d.mv || '') && MV.onlineFromGame) MV.onlineFromGame(d, reply);
   });
 
+  // ---------- Para los deportes abiertos en la versión de TV: el avatar viaja en base64 ----------
+  function b64(buf) { var u8 = new Uint8Array(buf), s = '', CH = 0x8000; for (var i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(s); }
+  function unb64(t) { var s = atob(t), u8 = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i); return u8.buffer; }
+  MV.natAvatarGet = function () { var W = window.Android; getAvatar().then(function (v) { if (W && W.natReply) W.natReply('avatar', JSON.stringify(v ? { vrm: b64(v.vrm), name: v.name } : { vrm: null })); }, function () { if (W && W.natReply) W.natReply('avatar', '{"vrm":null}'); }); };
+  MV.natAvatarSave = function (j) { var W = window.Android; try { var o = JSON.parse(j); saveAvatar(unb64(o.vrm), o.name).then(function () { W.natReply('avatarSaved', '{"ok":true}'); if (MV.ach && MV.ach.add) try { MV.ach.add('avatar'); } catch (x) {} }, function (e) { W.natReply('avatarSaved', JSON.stringify({ ok: false, msg: e && e.message || 'No se pudo guardar' })); }); } catch (e) {} };
+
   // ---------- Sección ----------
   MV.VIEWS.movimiento = function () {
     var m = meta, signed = !!uid();
