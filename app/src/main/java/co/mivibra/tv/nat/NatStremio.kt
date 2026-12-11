@@ -119,24 +119,71 @@ object NatStremio {
         }.filter { it.season > 0 }.sortedWith(compareBy({ it.season }, { it.ep }))
     }
 
-    /** Enlaces directos para "stremio:tipo:id": se piden a todos los addons instalados que dan enlaces. Primero el mejor. */
-    fun streams(ctx: Context, ref: String): List<String> {
+    data class Src(val url: String, val title: String, val addon: String)
+    /** Enlaces encontrados + qué respondió cada addon (para explicar dónde hay y dónde no) */
+    class Found(val srcs: List<Src>, val diag: List<Pair<String, String>>)
+
+    private fun strs(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+    /** Qué tipos y prefijos de id acepta el addon para "stream" (null = no da enlaces) */
+    private fun streamRes(man: JSONObject): Pair<List<String>, List<String>>? {
+        val rs = man.optJSONArray("resources") ?: return strs(man.optJSONArray("types")) to strs(man.optJSONArray("idPrefixes"))
+        for (i in 0 until rs.length()) {
+            val r = rs.opt(i)
+            if (r is String && r == "stream") return strs(man.optJSONArray("types")) to strs(man.optJSONArray("idPrefixes"))
+            if (r is JSONObject && r.optString("name") == "stream") return (strs(r.optJSONArray("types")).ifEmpty { strs(man.optJSONArray("types")) }) to (if (r.has("idPrefixes")) strs(r.optJSONArray("idPrefixes")) else strs(man.optJSONArray("idPrefixes")))
+        }
+        return null
+    }
+
+    fun find(ctx: Context, ref: String): Found {
         val (type, id) = ref.removePrefix("stremio:").split(":", limit = 2).let { it[0] to (it.getOrNull(1) ?: "") }
         val ls = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
-        val bases = (0 until ls.length()).mapNotNull { ls.optJSONObject(it) }.filter { it.optString("type") == "stremio" && it.optString("url").isNotBlank() }.map { base(it.optString("url")) }.distinct()
-        if (bases.isEmpty()) return emptyList()
-        val pool = Executors.newFixedThreadPool(minOf(6, bases.size))
+        val adds = (0 until ls.length()).mapNotNull { ls.optJSONObject(it) }.filter { it.optString("type") == "stremio" && it.optString("url").isNotBlank() }
+            .distinctBy { base(it.optString("url")) }
+        if (adds.isEmpty()) return Found(emptyList(), listOf("Addons" to "No tienes addons agregados"))
+        // Otro id del mismo título: tmdb → IMDb (muchos addons solo entienden IMDb)
+        val alt: String by lazy {
+            val m = Regex("^tmdb:(\\d+)(?::(\\d+):(\\d+))?$").find(id)
+            if (m == null) "" else NatTmdb.imdbOf(ctx, type != "movie", m.groupValues[1]).let { tt -> if (tt.isBlank()) "" else tt + (if (m.groupValues[2].isNotBlank()) ":" + m.groupValues[2] + ":" + m.groupValues[3] else "") }
+        }
+        val anime = Regex("(?i)^(kitsu|mal|anilist|anidb)[:_]").containsMatchIn(id)
+        val pool = Executors.newFixedThreadPool(minOf(6, adds.size))
         try {
-            val jobs = bases.map { b -> pool.submit(Callable {
-                val a = try { json("$b/stream/" + Uri.encode(type) + "/" + Uri.encode(id) + ".json", 12000).optJSONArray("streams") } catch (_: Exception) { null } ?: JSONArray()
-                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { s ->
-                    val u = s.optString("url"); if (!u.startsWith("http")) return@mapNotNull null
-                    val h = s.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
-                    val ua = h?.optString("User-Agent").orEmpty(); val ref2 = h?.optString("Referer").orEmpty()
-                    if (ua.isBlank() && ref2.isBlank()) u else u + "|" + listOfNotNull(ua.takeIf { it.isNotBlank() }?.let { "User-Agent=" + Uri.encode(it) }, ref2.takeIf { it.isNotBlank() }?.let { "Referer=" + Uri.encode(it) }).joinToString("&")
+            val jobs = adds.map { l -> pool.submit(Callable {
+                val b = base(l.optString("url"))
+                val man = synchronized(manCache) { manCache[b] } ?: try { manifest(b).also { m -> synchronized(manCache) { manCache[b] = m } } } catch (_: Exception) { null }
+                val name = man?.optString("name")?.takeIf { it.isNotBlank() } ?: l.optString("name").ifBlank { Uri.parse(b).host ?: "Addon" }
+                val sr = if (man != null) streamRes(man) else (emptyList<String>() to emptyList())
+                if (sr == null) return@Callable Triple(name, emptyList<Src>(), "— Solo da catálogos (no da enlaces)")
+                val (types, pre) = sr
+                val ty = when { types.isEmpty() || type in types -> type; anime && "anime" in types -> "anime"; type == "anime" && "series" in types -> "series"; else -> "" }
+                if (ty.isBlank()) return@Callable Triple(name, emptyList<Src>(), "— No tiene este tipo de contenido")
+                val ids = listOf(id, alt).filter { it.isNotBlank() }.distinct().filter { i -> pre.isEmpty() || pre.any { i.startsWith(it) } }
+                if (ids.isEmpty()) return@Callable Triple(name, emptyList<Src>(), "— No reconoce este título (usa otro catálogo)")
+                var err = ""; var tor = 0; val out = ArrayList<Src>()
+                for (i in ids) {
+                    val a = try { json("$b/stream/" + Uri.encode(ty) + "/" + Uri.encode(i) + ".json", 15000).optJSONArray("streams") ?: JSONArray() }
+                        catch (e: Exception) { val m = e.message.orEmpty(); err = if (m.contains("402")) "✕ Pide pago (venció el plan del addon o tu debrid)" else if (m.contains("respondió")) "✕ No respondió bien ($m)" else "✕ No respondió (caído o lento)"; null } ?: continue
+                    err = ""
+                    for (k in 0 until a.length()) { val st = a.optJSONObject(k) ?: continue
+                        val u = st.optString("url")
+                        if (!u.startsWith("http")) { if (st.has("infoHash")) tor++; continue }
+                        val h = st.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
+                        val ua = h?.optString("User-Agent").orEmpty(); val rf = h?.optString("Referer").orEmpty()
+                        val full = if (ua.isBlank() && rf.isBlank()) u else u + "|" + listOfNotNull(ua.takeIf { it.isNotBlank() }?.let { "User-Agent=" + Uri.encode(it) }, rf.takeIf { it.isNotBlank() }?.let { "Referer=" + Uri.encode(it) }).joinToString("&")
+                        val t = listOf(st.optString("name"), st.optString("title").ifBlank { st.optString("description") }).filter { it.isNotBlank() }.joinToString(" · ").replace(Regex("\\s+"), " ").trim()
+                        out.add(Src(full, t, name))
+                    }
+                    if (out.isNotEmpty()) break
                 }
+                val why = when { out.isNotEmpty() -> "✓ " + out.size + (if (out.size == 1) " enlace" else " enlaces"); err.isNotBlank() -> err
+                    tor > 0 -> "✕ Solo torrents ($tor): sin debrid no sirven"; else -> "✕ No tiene este título" }
+                Triple(name, out.toList(), why)
             }) }
-            return jobs.flatMap { j -> try { j.get(15, TimeUnit.SECONDS) } catch (_: Exception) { emptyList() } }.distinct()
+            val res = jobs.map { j -> try { j.get(18, TimeUnit.SECONDS) } catch (_: Exception) { Triple("Addon", emptyList<Src>(), "✕ No respondió a tiempo") } }
+            return Found(res.flatMap { it.second }.distinctBy { it.url }, res.map { it.first to it.third })
         } finally { pool.shutdownNow() }
     }
+
+    fun streams(ctx: Context, ref: String): List<String> = find(ctx, ref).srcs.map { it.url }
 }

@@ -131,6 +131,14 @@ object NatTmdb {
         o.put("_ov", 1); return true
     }
 
+    /** tmdb:123 → tt… (para los addons que solo entienden IMDb) */
+    fun imdbOf(ctx: Context, tv: Boolean, tmdbId: String): String {
+        val k = key(ctx); if (k.isBlank()) return ""
+        val db = NatDb.get(ctx); val ck = "imdb:" + (if (tv) "tv" else "mv") + tmdbId
+        db.meta(ck)?.let { return it }
+        val id = try { get(k, (if (tv) "/tv/" else "/movie/") + tmdbId + "/external_ids", "").optString("imdb_id").takeIf { it.startsWith("tt") }.orEmpty() } catch (_: Exception) { return "" }
+        db.setMeta(ck, id); return id
+    }
     private fun get(key: String, path: String, params: String, lang: String = "es-MX"): JSONObject {
         val bearer = key.startsWith("eyJ")
         val url = "https://api.themoviedb.org/3$path?language=$lang$params" + (if (bearer) "" else "&api_key=" + java.net.URLEncoder.encode(key, "UTF-8"))

@@ -709,6 +709,7 @@ private fun resume(ctx: android.content.Context, it: NatDb.Item) {
 private fun play(ctx: android.content.Context, q: List<Triple<String, String, String>>, index: Int, live: Boolean, item: NatDb.Item?, startMs: Long = 0, alts: List<List<String>> = emptyList()) {
     // Títulos de addons de Stremio: primero se piden sus enlaces directos a los addons instalados
     val sel = q.getOrNull(index)
+    if (sel != null && sel.first.startsWith("stremio:") && ctx is android.app.Activity) { SourcePicker.open(ctx, sel, live, item, startMs); return }
     if (sel != null && sel.first.startsWith("stremio:")) {
         android.widget.Toast.makeText(ctx, "Buscando enlaces en tus addons…", android.widget.Toast.LENGTH_SHORT).show()
         Thread {
@@ -2102,6 +2103,109 @@ object NatFallback {
         }.start()
     }
 }
+/** «¿De dónde quieres verla?» como en el celular: lista las fuentes de tus addons (y de tus listas), prueba cada una
+ *  y marca cuál funciona y cuál no; abajo dice qué respondió cada addon (sin enlaces, solo torrents, caído…). */
+object SourcePicker {
+    private fun dp(c: android.content.Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
+    private fun bg(col: Int, r: Float, stroke: Int = 0, sc: Int = 0) = android.graphics.drawable.GradientDrawable().apply { setColor(col); cornerRadius = r; if (stroke > 0) setStroke(stroke, sc) }
+    private fun quality(t: String): String {
+        val x = " " + t.lowercase().replace(Regex("[._\\-\\[\\]()|]"), " ") + " "
+        return when { Regex("\\b(2160p?|4k|uhd)\\b").containsMatchIn(x) -> "4K"; Regex("\\b(1440p?|2k)\\b").containsMatchIn(x) -> "2K"
+            Regex("\\b(1080p?|fhd|full ?hd)\\b").containsMatchIn(x) -> "1080p"; Regex("\\b720p?\\b").containsMatchIn(x) -> "720p"
+            Regex("\\b480p?\\b").containsMatchIn(x) -> "480p"; Regex("\\b(cam|hdcam|ts)\\b").containsMatchIn(x) -> "CAM"; else -> "" }
+    }
+    /** ¿Abre? Pide los primeros bytes (como el reproductor) */
+    private fun probe(full: String): Pair<Boolean, String> {
+        val url = full.substringBefore('|'); val h = HashMap<String, String>()
+        if (full.contains('|')) full.substringAfter('|').split('&').forEach { kv -> val k = kv.substringBefore('='); val v = try { java.net.URLDecoder.decode(kv.substringAfter('=', ""), "UTF-8") } catch (_: Exception) { "" }
+            if (k.equals("User-Agent", true)) h["User-Agent"] = v else if (k.equals("Referer", true)) h["Referer"] = v }
+        h["Range"] = "bytes=0-2047"
+        val t0 = System.currentTimeMillis()
+        return try {
+            val c = co.mivibra.tv.Net.open(url, h, 8000)
+            try {
+                val code = c.responseCode
+                if (code >= 400) return false to ("No abre (" + (when (code) { 401, 403 -> "acceso negado $code"; 404, 410 -> "ya no existe"; 402 -> "pide pago"; 429 -> "demasiadas pruebas, espera"; else -> "error $code" }) + ")")
+                val ct = c.contentType.orEmpty().lowercase()
+                val buf = ByteArray(2048); val n = co.mivibra.tv.Net.body(c).use { it.read(buf) }
+                val head = if (n > 0) String(buf, 0, n, Charsets.ISO_8859_1) else ""
+                if (n <= 0) false to "No abre (no envía video)"
+                else if (ct.contains("text/html") || head.trimStart().startsWith("<")) false to "No abre (es una página web, no un video)"
+                else if ((url.contains(".m3u8", true) || head.startsWith("#EXTM3U")) && !head.contains("#EXT")) false to "No abre (lista vacía)"
+                else true to String.format(java.util.Locale.US, "Funciona · %.1f s", (System.currentTimeMillis() - t0) / 1000.0)
+            } finally { c.disconnect() }
+        } catch (e: java.net.SocketTimeoutException) { false to "No abre (no responde)" }
+        catch (e: Exception) { false to "No abre (" + (e.message?.take(60) ?: "sin conexión") + ")" }
+    }
+
+    fun open(act: android.app.Activity, sel: Triple<String, String, String>, live: Boolean, item: NatDb.Item?, startMs: Long) {
+        val c = act
+        val dlg = android.app.Dialog(c, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = android.widget.LinearLayout(c).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(dp(c, 48), dp(c, 28), dp(c, 48), dp(c, 20)); background = android.graphics.drawable.ColorDrawable(0xF00B0E14.toInt()) }
+        fun tv(t: String, sz: Float, col: Int = 0xFFFFFFFF.toInt(), bold: Boolean = false) = android.widget.TextView(c).apply { text = t; textSize = sz; setTextColor(col); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD) }
+        root.addView(tv("¿De dónde quieres verla?", 26f, bold = true))
+        val sub = tv("Buscando en tus addons…", 15f, 0xFFB8BCC4.toInt()); root.addView(sub)
+        val scroll = android.widget.ScrollView(c); val col = android.widget.LinearLayout(c).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(0, dp(c, 12), 0, dp(c, 12)) }
+        scroll.addView(col); root.addView(scroll, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        val close = android.widget.Button(c).apply { text = "Cerrar"; isAllCaps = false; setTextColor(0xFFFFFFFF.toInt()); background = bg(0x33FFFFFF, dp(c, 22).toFloat()); setOnClickListener { dlg.dismiss() } }
+        root.addView(close, android.widget.LinearLayout.LayoutParams(-2, -2).apply { gravity = android.view.Gravity.END })
+        dlg.setContentView(root); dlg.show(); close.requestFocus()
+        val aliveF = java.util.concurrent.atomic.AtomicBoolean(true); dlg.setOnDismissListener { aliveF.set(false) }
+        val ok = java.util.Collections.synchronizedList(ArrayList<String>())
+        Thread {
+            // Fuentes de tus listas (mismo título en otras listas) + addons
+            val mine = try { if (item != null && item.kind == NatDb.MOVIE) NatDb.get(c).sources(item).map { it.url }.filter { it.startsWith("http") }.distinct().map { NatStremio.Src(it, "", "Tus listas") } else emptyList() } catch (_: Exception) { emptyList() }
+            val f = try { NatStremio.find(c, sel.first) } catch (e: Exception) { NatStremio.Found(emptyList(), listOf("Addons" to "✕ " + (e.message ?: "error"))) }
+            val all = (mine + f.srcs).distinctBy { it.url }
+            c.runOnUiThread {
+                if (!aliveF.get()) return@runOnUiThread
+                sub.text = if (all.isEmpty()) "Ninguna fuente dio un enlace que se pueda ver aquí. Mira abajo qué respondió cada addon." else all.size.toString() + " fuentes para “" + sel.second + "”. Las voy probando: elige una que diga ✓ Funciona."
+                val rows = all.mapIndexed { i, s ->
+                    val q = quality(s.title + " " + s.url)
+                    val b = android.widget.Button(c).apply {
+                        isAllCaps = false; gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL; textSize = 16f; setTextColor(0xFFFFFFFF.toInt())
+                        setPadding(dp(c, 18), dp(c, 10), dp(c, 18), dp(c, 10))
+                        text = (if (q.isNotBlank()) "[$q]  " else "") + s.addon + (if (s.title.isNotBlank()) " · " + s.title.take(90) else "") + "\n… Probando"
+                        background = android.graphics.drawable.StateListDrawable().apply {
+                            addState(intArrayOf(android.R.attr.state_focused), bg(0x44FFFFFF, dp(c, 14).toFloat(), dp(c, 2), 0xFFFFFFFF.toInt()))
+                            addState(intArrayOf(), bg(0x1FFFFFFF, dp(c, 14).toFloat()))
+                        }
+                        setOnClickListener {
+                            dlg.dismiss()
+                            val rest = (ok.toList() + all.map { it.url }).distinct().filter { it != s.url }
+                            playNow(c, listOf(Triple(s.url, sel.second, sel.third)), 0, live, item, startMs, listOf(rest))
+                        }
+                    }
+                    col.addView(b, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 8) })
+                    b to s
+                }
+                rows.firstOrNull()?.first?.requestFocus()
+                // Qué respondió cada addon
+                if (f.diag.isNotEmpty()) {
+                    col.addView(tv("Tus addons", 18f, bold = true).apply { setPadding(0, dp(c, 14), 0, dp(c, 6)) })
+                    f.diag.forEach { (n, w) -> col.addView(tv("$n:  $w", 15f, when { w.startsWith("✓") -> 0xFF3ECF8E.toInt(); w.startsWith("✕") -> 0xFFFF8A8A.toInt(); else -> 0xFFB8BCC4.toInt() })) }
+                }
+                // Prueba de a 4 a la vez; las que funcionan suben arriba
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+                rows.forEach { (b, s) -> pool.execute {
+                    if (!aliveF.get()) return@execute
+                    val (good, why) = probe(s.url)
+                    if (good) ok.add(s.url)
+                    c.runOnUiThread {
+                        if (!aliveF.get()) return@runOnUiThread
+                        val first = b.text.toString().substringBefore("\n")
+                        b.text = first + "\n" + (if (good) "✓ " else "✕ ") + why
+                        b.alpha = if (good) 1f else 0.6f
+                        if (good) { val had = b.hasFocus(); col.removeView(b); col.addView(b, ok.size - 1); if (had) b.requestFocus() }
+                        if (good && ok.size == 1 && close.hasFocus()) b.requestFocus()
+                    }
+                } }
+                pool.shutdown()
+            }
+        }.start()
+    }
+}
+
 private fun playNowPublic(ctx: android.content.Context, t: Triple<String, String, String>, item: NatDb.Item, alts: List<String>) = playNow(ctx, listOf(t), 0, false, item, 0, listOf(alts))
 
 
