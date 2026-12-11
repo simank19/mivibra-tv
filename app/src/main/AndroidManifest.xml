@@ -224,6 +224,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name=".InstallReceiver" android:exported="false" />
         <!-- Telegram (TDLib) en su propio proceso: si falla, la app sigue abierta -->
         <service android:name=".TgService" android:process=":tg" android:exported="false" />
         <!-- Publicar carpetas en la Tienda/Librería/Música sigue aunque salgas de la app -->

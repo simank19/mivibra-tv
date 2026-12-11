@@ -25,11 +25,61 @@ object Updater {
         }
     }
 
+    /** Instala con el instalador de sesiones de Android (avisa si falla y no se queda colgado en «Instalando…»);
+     *  si este equipo no lo permite, abre el instalador clásico. */
     fun install(a: android.content.Context, f: File) {
+        val ctx = a.applicationContext
+        android.widget.Toast.makeText(ctx, "Preparando la instalación…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            try { session(ctx, f) }
+            catch (e: Exception) { android.os.Handler(android.os.Looper.getMainLooper()).post { try { legacy(a, f) } catch (_: Exception) {} } }
+        }.start()
+    }
+    private fun session(a: android.content.Context, f: File) {
+        val pi = a.packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        params.setSize(f.length())
+        val sid = pi.createSession(params)
+        try {
+            pi.openSession(sid).use { s ->
+                s.openWrite("base.apk", 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out, 1 shl 16) }; s.fsync(out) }
+                val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+                val pend = android.app.PendingIntent.getBroadcast(a, sid, Intent(a, InstallReceiver::class.java), flags)
+                s.commit(pend.intentSender)
+            }
+        } catch (e: Exception) { try { pi.abandonSession(sid) } catch (_: Exception) {}; throw e }
+    }
+    private fun legacy(a: android.content.Context, f: File) {
         val uri = FileProvider.getUriForFile(a, a.packageName + ".files", f)
         val i = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         a.startActivity(i)
+    }
+}
+
+/** Resultado del instalador: pide la confirmación del usuario o avisa por qué no se pudo instalar */
+class InstallReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(c: android.content.Context, i: Intent) {
+        val st = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)
+        when (st) {
+            android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION") val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                try { c.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+            }
+            android.content.pm.PackageInstaller.STATUS_SUCCESS -> {}
+            else -> {
+                val m = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                val why = when (st) {
+                    android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> "Instalación cancelada"
+                    android.content.pm.PackageInstaller.STATUS_FAILURE_STORAGE -> "No hay espacio suficiente en el equipo para instalar"
+                    android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT -> "La versión instalada no coincide con esta (firma distinta). Desinstala y vuelve a instalar"
+                    android.content.pm.PackageInstaller.STATUS_FAILURE_BLOCKED -> "El equipo bloqueó la instalación"
+                    else -> "No se pudo instalar" + (if (m.isNotBlank()) ": $m" else "")
+                }
+                android.widget.Toast.makeText(c, why, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }
