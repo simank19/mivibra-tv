@@ -22,6 +22,7 @@ object NatStremio {
     /** Catálogos → filas (hasta ~500 títulos por catálogo, 8000 en total) */
     fun load(db: NatDb, list: String, url: String, progress: (String) -> Unit, lname: String) {
         val b = base(url); val man = manifest(url)
+        val adultAddon = isAdult(man, lname)
         val cats = man.optJSONArray("catalogs") ?: JSONArray()
         val tmp = "$list~st"; db.keepTmp(list, tmp); val mark = db.epMark()
         val w = db.writer(); var ord = 0; var total = 0
@@ -42,7 +43,7 @@ object NatStremio {
                 val cname = c.optString("name").ifBlank { c.optString("id") }
                 val passes: List<String?> = if ("genre" in req) genres.take(12) else listOf(null)
                 for (g in passes) {
-                val grp = if (g != null) "$cname · $g" else cname
+                val grp = (if (adultAddon && !Rules.adult(cname)) "+18 · " else "") + (if (g != null) "$cname · $g" else cname)
                 progress("$lname: leyendo $grp…")
                 var skip = 0; var got = 0; var lastFirst = ""
                 while (got < (if (g != null) 200 else 500) && total < 8000) {
@@ -72,6 +73,11 @@ object NatStremio {
         } catch (e: Exception) { w.fail(); db.keepTmp(list, tmp); throw e }
     }
 
+    /** Addon para adultos: lo marca el propio addon (behaviorHints.adult) o su nombre/descripción */
+    fun isAdult(man: JSONObject?, lname: String = ""): Boolean {
+        if (man?.optJSONObject("behaviorHints")?.optBoolean("adult") == true || man?.optBoolean("adult") == true) return true
+        return Rules.adult(listOf(lname, man?.optString("name").orEmpty(), man?.optString("id").orEmpty(), man?.optString("description").orEmpty().take(200)).joinToString(" "))
+    }
     /** Buscar en todos tus addons (sus catálogos con búsqueda): encuentra lo que no está en las primeras páginas */
     private val manCache = HashMap<String, JSONObject>()
     fun search(ctx: Context, q: String, kindOnly: Int = -1): List<NatDb.Item> {
@@ -84,9 +90,12 @@ object NatStremio {
             for (l in adds) {
                 val b = base(l.optString("url")); val lid = l.optString("id").ifBlank { b }
                 val man = synchronized(manCache) { manCache[b] } ?: try { manifest(b).also { m -> synchronized(manCache) { manCache[b] = m } } } catch (_: Exception) { continue }
+                // El buscador nunca muestra +18 (eso solo se ve en la sección +18, con su PIN)
+                if (isAdult(man, l.optString("name"))) continue
                 val cats = man.optJSONArray("catalogs") ?: continue
                 for (ci in 0 until cats.length()) {
                     val c = cats.optJSONObject(ci) ?: continue; val type = c.optString("type")
+                    if (Rules.adult(c.optString("name") + " " + c.optString("id") + " " + type)) continue
                     val ex = c.optJSONArray("extra"); var canSearch = false
                     if (ex != null) for (i in 0 until ex.length()) if (ex.optJSONObject(i)?.optString("name") == "search") canSearch = true
                     c.optJSONArray("extraSupported")?.let { a -> for (i in 0 until a.length()) if (a.optString(i) == "search") canSearch = true }
@@ -97,6 +106,7 @@ object NatStremio {
                         val metas = try { json(b + "/catalog/" + Uri.encode(type) + "/" + Uri.encode(c.optString("id")) + "/search=" + Uri.encode(q) + ".json", 12000).optJSONArray("metas") } catch (_: Exception) { null } ?: JSONArray()
                         (0 until minOf(40, metas.length())).mapNotNull { metas.optJSONObject(it) }.mapNotNull { m ->
                             val id = m.optString("id"); val name = m.optString("name"); if (id.isBlank() || name.isBlank()) return@mapNotNull null
+                            if (Rules.adult(name) || Rules.adult(strs(m.optJSONArray("genres")).joinToString(" "))) return@mapNotNull null
                             val year = Regex("(19|20)\\d{2}").find(m.optString("releaseInfo").ifBlank { m.optString("year") })?.value.orEmpty()
                             val mt = m.optString("type").ifBlank { type }
                             NatDb.Item("$lid:st:$mt:$id", kind, if (year.isNotBlank() && !name.contains(year)) "$name ($year)" else name, c.optString("name"),
