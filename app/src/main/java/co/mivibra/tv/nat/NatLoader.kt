@@ -323,7 +323,10 @@ object NatLoader {
     fun episodes(ctx: Context, item: NatDb.Item): List<NatDb.Ep> {
         val db = NatDb.get(ctx)
         val ex = try { JSONObject(item.extra) } catch (_: Exception) { JSONObject() }
-        if (ex.optString("st").isNotBlank()) return NatStremio.episodes(ex)
+        if (ex.optString("st").isNotBlank()) {
+            val e = try { NatStremio.episodes(ex) } catch (_: Exception) { emptyList() }
+            return if (e.isNotEmpty()) e else NatStremio.episodesAny(ctx, ex, item)
+        }
         val xt = ex.optString("xt")
         if (xt.isBlank()) return db.episodes(item.id)
         val ls = lists(ctx); var l: JSONObject? = null

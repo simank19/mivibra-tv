@@ -67,6 +67,14 @@ object NatTmdb {
     }
     private const val IMG = "https://image.tmdb.org/t/p/"
     /** Capítulos de una temporada en TMDB: número → (nombre, sinopsis, imagen). Se guarda: se pide una sola vez */
+    /** Temporadas de una serie (sin la 0 de especiales) */
+    fun seasons(ctx: Context, info: Info): List<Int> {
+        val k = key(ctx); if (k.isBlank() || info.id == 0 || !info.tv) return emptyList()
+        val db = NatDb.get(ctx); val ck = "seasons:${info.id}"
+        val raw = db.meta(ck) ?: try { (get(k, "/tv/${info.id}", "").optJSONArray("seasons") ?: org.json.JSONArray()).toString().also { db.setMeta(ck, it) } } catch (_: Exception) { return emptyList() }
+        val a = try { org.json.JSONArray(raw) } catch (_: Exception) { return emptyList() }
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optInt("season_number") > 0 && it.optInt("episode_count") > 0 }.map { it.optInt("season_number") }.sorted()
+    }
     data class EpInfo(val name: String, val overview: String, val still: String, val runtime: Int = 0)
     fun season(ctx: Context, info: Info, n: Int): Map<Int, EpInfo> {
         val k = key(ctx); if (k.isBlank() || info.id == 0 || !info.tv) return emptyMap()

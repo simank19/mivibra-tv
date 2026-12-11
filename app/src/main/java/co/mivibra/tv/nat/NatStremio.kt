@@ -129,6 +129,43 @@ object NatStremio {
         }.filter { it.season > 0 }.sortedWith(compareBy({ it.season }, { it.ep }))
     }
 
+    /** Capítulos cuando el addon del título no los da: se piden a tus otros addons y, si no, se arman con TMDB
+     *  (cada capítulo luego busca sus enlaces en todos tus addons al reproducir). */
+    fun episodesAny(ctx: Context, ex: JSONObject, item: NatDb.Item): List<NatDb.Ep> {
+        val (type, id) = ex.optString("st").split(":", limit = 2).let { (it.getOrNull(0) ?: "series") to (it.getOrNull(1) ?: "") }
+        val info = try { NatTmdb.info(ctx, item) } catch (_: Exception) { null }
+        val tt = when { id.startsWith("tt") -> id.substringBefore(':'); info != null -> try { NatTmdb.imdb(ctx, info) } catch (_: Exception) { "" }; else -> "" }
+        val ids = listOf(id, tt).filter { it.isNotBlank() }.distinct()
+        // 1) Otro addon con capítulos (meta) para este título
+        val ls = try { JSONArray(ctx.getSharedPreferences("nat", 0).getString("lists", "[]")) } catch (_: Exception) { JSONArray() }
+        val bases = (0 until ls.length()).mapNotNull { ls.optJSONObject(it) }.filter { it.optString("type") == "stremio" && it.optString("url").isNotBlank() }.map { base(it.optString("url")) }.distinct().filter { it != ex.optString("b") }
+        for (b in bases) {
+            val man = synchronized(manCache) { manCache[b] } ?: try { manifest(b).also { m -> synchronized(manCache) { manCache[b] = m } } } catch (_: Exception) { continue }
+            val rs = man.optJSONArray("resources") ?: continue
+            var types = strs(man.optJSONArray("types")); var pre = strs(man.optJSONArray("idPrefixes")); var has = false
+            for (i in 0 until rs.length()) { val r = rs.opt(i)
+                if (r is String && r == "meta") has = true
+                if (r is JSONObject && r.optString("name") == "meta") { has = true; strs(r.optJSONArray("types")).takeIf { it.isNotEmpty() }?.let { types = it }; if (r.has("idPrefixes")) pre = strs(r.optJSONArray("idPrefixes")) } }
+            if (!has) continue
+            val ty = if (types.isEmpty() || type in types) type else if ("series" in types) "series" else continue
+            for (i in ids.filter { i -> pre.isEmpty() || pre.any { i.startsWith(it) } }) {
+                val e = try { episodes(JSONObject().put("st", "$ty:$i").put("b", b)) } catch (_: Exception) { emptyList() }
+                if (e.isNotEmpty()) return e
+            }
+        }
+        // 2) Con TMDB: temporadas y capítulos (los enlaces se buscan en todos tus addons)
+        if (info != null && info.tv) {
+            val sid = if (tt.isNotBlank()) tt else "tmdb:" + info.id
+            val out = ArrayList<NatDb.Ep>()
+            for (n in NatTmdb.seasons(ctx, info)) {
+                val eps = NatTmdb.season(ctx, info, n)
+                eps.keys.sorted().forEach { e -> val ei = eps[e]; out.add(NatDb.Ep(n, e, ei?.name.orEmpty(), "stremio:series:$sid:$n:$e", ei?.still.orEmpty())) }
+            }
+            return out
+        }
+        return emptyList()
+    }
+
     data class Src(val url: String, val title: String, val addon: String)
     /** Enlaces encontrados + qué respondió cada addon (para explicar dónde hay y dónde no) */
     class Found(val srcs: List<Src>, val diag: List<Pair<String, String>>)
