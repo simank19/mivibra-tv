@@ -4,6 +4,9 @@ import java.io.File
 
 /** Comprimidos (juegos y colecciones de libros): .zip, .7z (Android 8+) y .rar (RAR 4 con junrar; RAR 5 con libarchive). */
 object Archives {
+    /** Claves que puso el superadministrador para los comprimidos con contraseña */
+    @Volatile var passes: List<String> = emptyList()
+    fun setPasses(o: org.json.JSONObject) { o.optJSONArray("pass")?.let { a -> passes = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } }
     fun kind(path: String): String = path.substringAfterLast('.', "").lowercase()
     fun supported(path: String) = kind(path) in setOf("zip", "7z", "rar")
 
@@ -82,10 +85,13 @@ object LibArc {
         try {
             me.zhanghai.android.libarchive.Archive.readSupportFilterAll(a)
             me.zhanghai.android.libarchive.Archive.readSupportFormatAll(a)
+            for (p in Archives.passes) try { me.zhanghai.android.libarchive.Archive.readAddPassphrase(a, p.toByteArray()) } catch (_: Exception) {}
             me.zhanghai.android.libarchive.Archive.readOpenFileName(a, path.toByteArray(), 64 * 1024L)
             return f(a)
         } catch (e: me.zhanghai.android.libarchive.ArchiveException) {
-            throw IllegalStateException("No se pudo abrir el comprimido: " + (e.message ?: "formato no compatible"))
+            val m = e.message.orEmpty()
+            if (m.contains("assphrase", true) || m.contains("ncrypt", true)) throw IllegalStateException(if (Archives.passes.isEmpty()) "Este comprimido tiene contraseña. Escríbela en Música › Administrar › Claves de comprimidos" else "Este comprimido tiene una contraseña distinta a las guardadas en Música › Administrar › Claves de comprimidos")
+            throw IllegalStateException("No se pudo abrir el comprimido: " + (m.ifBlank { "formato no compatible" }))
         } finally {
             try { me.zhanghai.android.libarchive.Archive.readFree(a) } catch (_: Exception) {}
         }

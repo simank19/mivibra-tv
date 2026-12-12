@@ -578,7 +578,7 @@
       }).catch(function () {}).then(function () {
         n++;
         // Cada 25 revisados se guarda y se muestra lo nuevo
-        if (n % (n < 100 ? 10 : 25) === 0) { MV.save('stLinks', lk()); MV._stLinkV = (MV._stLinkV || 0) + 1; if (found && MV.rerender) { found = 0; MV.rerender(); } }
+        if (n % (n < 100 ? 10 : 25) === 0) { MV.save('stLinks', lk()); MV._stLinkV = (MV._stLinkV || 0) + 1; if (found && (MV.rerenderQuiet || MV.rerender)) { found = 0; (MV.rerenderQuiet || MV.rerender)(); } }
         setTimeout(next, 150);
       });
     }

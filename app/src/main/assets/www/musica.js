@@ -24,6 +24,8 @@
     if (t && t !== x.t) x.t = t; if (a !== x.a) x.a = a;
     return x;
   }
+  function arcPass() { var c = MV.acct && MV.acct.config; var l = (c && c.arcPass) || MV.load('arcPass', []) || []; if (c && c.arcPass) MV.save('arcPass', c.arcPass); return Array.isArray(l) ? l : []; }
+  MV.arcPass = arcPass;
   function raw() {
     var p = MV.acct && MV.acct.partItems && MV.acct.partItems('musica'), c = MV.acct && MV.acct.config, l = p || (c && c.musicaExtra);
     if (l) { if (l !== RAWM) { RAWM = l; l.forEach(fixSong); MV.save('musicaExtra', l); } return noIa(l); }
@@ -73,6 +75,7 @@
   function packGet(s, keepKey, onP) {
     if (!(A && A.audioPack)) return Promise.reject(new Error('Las canciones que vienen en .zip se escuchan en la app instalada (Android)'));
     var o = { url: s.u, entry: s.z }; if (keepKey) o.keep = keepKey;
+    o.pass = arcPass();
     return MV.call('audioPackGet', [JSON.stringify(o)], onP);
   }
   MV.musicSrc = function (s) { return srcOf(s); };   // también lo usan Audiolibros y Pódcast propios
@@ -492,7 +495,7 @@
         var pk = packs[pi++]; if (!pk) return Promise.resolve(loose);
         var nm = pk.file || pk.title || 'álbum';
         msg('Abriendo ' + nm + ' (' + pi + ' de ' + packs.length + ')…');
-        return MV.packEntries('mus', pk.url, function () { return MV.call('audioPack', [JSON.stringify({ url: pk.url })], function (p) { if (p >= 0) msg('Abriendo ' + nm + ': ' + p + '%'); }); }).then(function (d) {
+        return MV.packEntries('mus', pk.url, function () { return MV.call('audioPack', [JSON.stringify({ url: pk.url, pass: arcPass() })], function (p) { if (p >= 0) msg('Abriendo ' + nm + ': ' + p + '%'); }); }).then(function (d) {
           var alb = String(nm).replace(PACKS, '').replace(/[_]+/g, ' ').trim();
           (d.entries || []).forEach(function (e) { var fn = String(e.name).split('/').pop(); loose.push({ url: pk.url, entry: e.name, file: fn, title: fn, path: (pk.path ? pk.path + ' / ' : '') + alb, packAlbum: alb }); });
         }).catch(function (e) {
@@ -580,12 +583,24 @@
     },
     muGenre: function (g) { if (MV.flt) { MV.flt.set('mus', 'gen', g); } sel.album = ''; MV.rerender(); setTimeout(function () { var e = document.querySelector('.mu-sec:last-of-type'); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'start' }); }, 80); },
     muGenMore: function () { GENN = 500; MV.rerender(); },
+    // Claves de los .zip con contraseña (las pone el superadministrador; la app las prueba al abrir cada comprimido)
+    muPass: function () {
+      MV.modal('<h2>Claves de comprimidos</h2><p class="muted">Si subiste álbumes en .zip, .rar o .7z con contraseña, escríbela aquí (una por línea). La app las prueba al abrir cada comprimido. Solo las ve el superadministrador; la app las usa en todos los equipos.</p>' +
+        '<textarea class="in f" id="muPassT" rows="5" style="width:100%;font-family:monospace" autocomplete="off" spellcheck="false">' + esc(arcPass().join('\n')) + '</textarea>' +
+        '<div class="btns"><button class="btn f" data-act="muPassSave">Guardar</button><button class="btn ghost f" data-act="closeModal">Cancelar</button></div>');
+    },
+    muPassSave: function () {
+      var t = document.getElementById('muPassT'), l = String(t ? t.value : '').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 30);
+      MV.closeModal && MV.closeModal();
+      MV.acct.push({ arcPass: l }).then(function () { if (MV.acct.pushError) return; if (MV.acct.config) MV.acct.config.arcPass = l; MV.save('arcPass', l); MV.toast(l.length ? 'Claves guardadas: los .zip con contraseña ya se pueden abrir' : 'Claves borradas', 4000); });
+    },
     muAdmin: function () {
       MV.modal('<h2>Administrar MiVibra Music Store</h2><p class="muted">Solo tú ves estas opciones.</p>' +
         '<button class="line f" data-act="muFolder"><div class="t"><b>Publicar carpeta de música</b><span>Google Drive, MEGA (también .zip), MediaFire, Dropbox o Internet Archive</span></div></button>' +
         '<button class="line f" data-act="muOne"><div class="t"><b>Publicar una canción</b><span>Un enlace a un archivo de audio</span></div></button>' +
         '<button class="line f" data-act="muFixCovers"><div class="t"><b>Completar carátulas y corregir nombres</b><span>Nombre real de la canción y del artista, álbum, carátula y género</span></div></button>' +
         '<button class="line f" data-act="muRelink"><div class="t"><b>Cambiar enlace de una carpeta</b><span>Por ejemplo, pasar las canciones a tu MEGA Pro sin perder nada</span></div></button>' +
+        '<button class="line f" data-act="muPass"><div class="t"><b>Claves de comprimidos</b><span>Para los álbumes que subiste en .zip con contraseña</span></div></button>' +
         '<button class="line f" data-act="muTidy"><div class="t"><b>Separar playlists y quitar repetidas</b><span>Deja cada canción con su álbum real</span></div></button>' +
         '<div class="btns"><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
     },

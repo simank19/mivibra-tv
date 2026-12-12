@@ -281,7 +281,9 @@
     if (quietT) return;
     quietT = setTimeout(function again() {
       if (Date.now() - (MV._lastKey || 0) < 5000 || Date.now() - (MV._lastTouch || 0) < 4000 || MV.playing || (MV.modalOpen && MV.modalOpen())) { quietT = setTimeout(again, 2000); return; }
-      quietT = null; MV.rerender();
+      quietT = null;
+      if (MV.viewName && MV.viewName() === 'detail') return;   // la ficha no se redibuja sola (cambiaba de temporada)
+      MV.rerender();
     }, 1500);
   };
   // Mientras se ve un video no se redibuja la pantalla de atrás (en LG/Samsung el reproductor comparte el mismo hilo
@@ -2045,8 +2047,15 @@
     if (ADS === 'az') list = list.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
     else if (ADS === 'new') list = list.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
     // Lo de addons que ya se sabe que no tiene enlaces no se muestra; lo que se ve se va revisando solo
-    var dead = 0;
-    list = list.filter(function (i) { if (i.st && !i.url && MV.stNoLinks && MV.stNoLinks(i)) { dead++; return false; } return true; });
+    var dead = 0, per = {};
+    // Si de un addon ya se revisaron varios y ninguno tiene enlace (p. ej. solo da torrents), se esconde todo lo de ese addon
+    list.forEach(function (i) { if (!i.st || i.url || !MV.stLinked) return; var p = per[i.st.list] = per[i.st.list] || { ok: 0, no: 0 }; if (MV.stNoLinks(i)) p.no++; else if (MV.stLinked(i) === true) p.ok++; });
+    list = list.filter(function (i) {
+      if (!i.st || i.url) return true;
+      if (MV.stNoLinks && MV.stNoLinks(i)) { dead++; return false; }
+      var p = per[i.st.list]; if (p && p.no >= 6 && !p.ok && MV.stLinked(i) !== true) { dead++; return false; }
+      return true;
+    });
     var live = list.filter(function (i) { return i.type === 'live'; }), vod = list.filter(function (i) { return i.type !== 'live'; });
     var chk = {}, nchk = 0; vod.slice(0, (limits['adult-vod'] || 60) + 20).forEach(function (i) { if (i.st && !i.url && MV.stLinked && MV.stLinked(i) === undefined) { chk[i.key] = 1; nchk++; } });
     if (nchk && MV.stCheckLinks) { MV._stPrio = chk; clearTimeout(MV._adChk); MV._adChk = setTimeout(function () { MV.stCheckLinks(chk); }, 800); }
@@ -2069,6 +2078,7 @@
   VIEWS.docs = function () { return catalogView('docs', 'Documentales', S.items.filter(function (i) { return i.doc && i.type !== 'live'; })); };
 
   // ---------- Ficha ----------
+  var SEASEL = {};
   VIEWS.detail = function (key) {
     var it = S.byKey[key] || MV.reg[key];
     if (!it) return top('Ficha') + '<p class="muted">Este contenido ya no está en tus listas.</p>';
@@ -2213,6 +2223,8 @@
         // Temporada inicial: la del último episodio que viste, si no la primera
         var cur = keys[0], last = 0;
         eps.forEach(function (e) { var pr = MV.progressOf(it.key + '#' + e.season + 'x' + e.ep); if (pr && (pr.ts || 0) >= last) { last = pr.ts || 1; cur = String(e.season); } });
+        // La temporada que elegiste se mantiene aunque la ficha se vuelva a dibujar (antes saltaba sola a la 1)
+        if (SEASEL[it.key] && keys.indexOf(SEASEL[it.key]) >= 0) cur = SEASEL[it.key];
         var tm = {}, absInfo = null, absTried = false, allInfo = null, allTried = false;
         // Anime: cada parte (cour) suele venir como "temporada 1" de otra ficha, y TMDB la numera distinto.
         // Ahí la descripción se busca por fecha de emisión; si no se puede, se usa la de la propia fuente (nunca la de otro capítulo).
@@ -2286,7 +2298,7 @@
             if (d) { if (cur === want && document.getElementById('eps') === box) { var f = document.activeElement, inBox = box.contains(f), idx = inBox ? [].indexOf.call(box.querySelectorAll('.f'), f) : -1; render(); if (idx >= 0) { var nf = box.querySelectorAll('.f')[idx]; if (nf) nf.focus({ preventScroll: true }); } } } });
         }
         MV._epsRender = function () { fetchSeason(); };
-        MV._epsSeason = function (k) { cur = String(k); render(true); fetchSeason(); };
+        MV._epsSeason = function (k) { cur = String(k); SEASEL[it.key] = cur; render(true); fetchSeason(); };
         render();
         fetchSeason();
         MV.focusFirst(document.querySelector('.main'));
