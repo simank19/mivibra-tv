@@ -1409,9 +1409,19 @@
     if (liveCat !== 'Todos' && !cats.some(function (c) { return c.name === liveCat; })) liveCat = 'Todos';
     var list = channelsOf(liveCat, all);
     if ((SECQ.live || '').trim()) list = secMatch(all, SECQ.live);
+    // «Solo los que funcionan»: se esconden los que no abrieron y se van probando los de esta categoría
+    var canChk = !!(MV.native && A && A.probe && MV.probeOf), liveOk = canChk && !!P.liveOk, okNote = '';
+    if (liveOk) {
+      var nBad = 0, nUnk = 0;
+      list = list.filter(function (i) { var r = MV.probeOf(i); if (r === false) { nBad++; return false; } if (r === undefined) nUnk++; return true; });
+      var st = MV.liveCheckState();
+      if (nUnk && !st.total) { var cat0 = liveCat; MV.liveCheck(list, 800, function (end) { if (VIEWS.live && MV.viewName() === 'live' && liveCat === cat0) liveOkRefresh(end); }); st = MV.liveCheckState(); }
+      okNote = '<p class="muted" id="liveOkNote" style="margin:0 0 10px;font-size:13px">' + (st.total ? 'Probando canales: ' + st.done + ' de ' + st.total + '… ' : '') + (nBad ? nBad.toLocaleString('es') + ' sin señal ocultos.' : st.total ? '' : 'Todos los de esta categoría funcionan.') + '</p>';
+    } else if (MV.liveCheckStop && MV.liveCheckState && MV.liveCheckState().total) MV.liveCheckStop();
+    var okChip = canChk ? '<div class="chips filt" style="margin-bottom:8px"><button class="chip f' + (liveOk ? ' on' : '') + '" data-act="liveOk">' + (liveOk ? '✓ ' : '') + 'Solo los que funcionan</button></div>' : '';
     var lim = limits.live || 150;
     if ((SECQ.live || '').trim()) return top('En vivo', tvTabs('live')) + loadingBlock() + secBox('live', 'canales en vivo') + '<div id="secBody"><div class="fsum"><b>' + list.length + '</b> <span>canales para “' + esc(SECQ.live.trim()) + '”</span></div>' + (list.length ? grid(list.slice(0, 300), 'ch', 'live-q') : '<div class="empty glass"><p class="muted">No hay canales con ese nombre.</p></div>') + '</div>';
-    return top('En vivo', tvTabs('live')) + loadingBlock() + secBox('live', 'canales en vivo') + '<div id="secBody">' + filt +
+    return top('En vivo', tvTabs('live')) + loadingBlock() + secBox('live', 'canales en vivo') + '<div id="secBody">' + okChip + okNote + filt +
       '<div class="live"><div class="cats glass">' + cats.map(function (c) {
         return '<button class="cat f' + (c.name === liveCat ? ' on' : '') + '" data-act="liveCat" data-arg="' + esc(c.name) + '" data-fid="cat-' + MV.hash(c.name) + '"><span>' + esc(c.name) + '</span><small>' + c.count + '</small></button>';
       }).join('') + '</div><div class="chlist glass">' +
@@ -1425,6 +1435,17 @@
       }).join('') + (list.length > lim ? '<button class="btn ghost more f" data-act="more" data-arg="live">Ver más (' + (list.length - lim) + ')</button>' : '') : '<p class="muted" style="padding:20px">No hay canales en esta categoría.</p>') +
       '</div></div></div>' + (MV.device.tv ? '<p class="muted" style="margin-top:10px;font-size:13px">Consejo: con el botón Menú del control (o Y en el mando) agregas el canal enfocado a favoritos.</p>' : '');
   };
+  // Mientras se prueban, la lista se actualiza sola (sin tocar la caja de búsqueda ni moverte de lugar)
+  var lokT = 0;
+  function liveOkRefresh(end) {
+    var now = Date.now(); if (!end && now - lokT < 4000) { var st = MV.liveCheckState(), n = document.getElementById('liveOkNote'); if (n && st.total) n.firstChild && (n.textContent = 'Probando canales: ' + st.done + ' de ' + st.total + '…'); return; }
+    lokT = now;
+    if (Date.now() - (MV._lastKey || 0) < 3000 || Date.now() - (MV._lastTouch || 0) < 2500) return;
+    var ob = document.getElementById('secBody'); if (!ob) return;
+    var main = document.querySelector('.main'), top0 = main ? main.scrollTop : 0;
+    var tmp = document.createElement('div'); tmp.innerHTML = VIEWS.live(); var nb = tmp.querySelector('#secBody'); if (nb) ob.innerHTML = nb.innerHTML;
+    if (main) main.scrollTop = top0;
+  }
   function channelsOf(cat, all) {
     if (cat === 'Todos') return all;
     if (cat === 'Favoritos') { var f = {}; MV.favs().forEach(function (x) { f[x.key] = 1; }); return all.filter(function (i) { return f[i.key]; }); }
@@ -5543,6 +5564,7 @@
   ACT.adultType = function (t) { ADT = t; ADG = ''; limits['adult-live'] = limits['adult-vod'] = 60; MV.rerender(); };
   ACT.adultGroup = function (g) { ADG = g || ''; limits['adult-live'] = limits['adult-vod'] = 60; MV.rerender(); };
   ACT.adultSort = function (v) { ADS = v || ''; MV.rerender(); };
+  ACT.liveOk = function () { P.liveOk = !P.liveOk; MV.savePrefs(); if (!P.liveOk && MV.liveCheckStop) MV.liveCheckStop(); MV.rerender(); };
   ACT.adultClear = function () { ADQ = ''; SECQ.adult = ''; ADT = 'all'; ADG = ''; ADS = ''; MV.rerender(); };
   Object.assign(ACT, UL_ACTS, HW_ACT);
   MV.ACT = ACT;
