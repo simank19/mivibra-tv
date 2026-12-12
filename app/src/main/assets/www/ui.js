@@ -1406,8 +1406,9 @@
     var cats = [{ name: 'Todos', count: all.length }].concat(MV.groups(all));
     if (liveCat !== 'Todos' && !cats.some(function (c) { return c.name === liveCat; })) liveCat = 'Todos';
     var list = channelsOf(liveCat, all);
+    if ((SECQ.live || '').trim()) list = secMatch(all, SECQ.live);
     var lim = limits.live || 150;
-    return top('En vivo', tvTabs('live')) + loadingBlock() + filt +
+    return top('En vivo', tvTabs('live')) + loadingBlock() + secBox('live', 'canales en vivo') + filt +
       '<div class="live"><div class="cats glass">' + cats.map(function (c) {
         return '<button class="cat f' + (c.name === liveCat ? ' on' : '') + '" data-act="liveCat" data-arg="' + esc(c.name) + '" data-fid="cat-' + MV.hash(c.name) + '"><span>' + esc(c.name) + '</span><small>' + c.count + '</small></button>';
       }).join('') + '</div><div class="chlist glass">' +
@@ -1618,9 +1619,50 @@
   /** Del oeste / vaqueros / western: por género (categoría o ficha de TMDB) o por el nombre. */
   var WEST_RX = /\b(western|westerns|wéstern|vaqueros?|cowboys?|del oeste|lejano oeste|far west|pistoleros?)\b/i;
   function isWestern(i) { return (i.genres || []).indexOf('western') >= 0 || WEST_RX.test(i.group || '') || WEST_RX.test(i.name || ''); }
+  // ---------- Buscador propio de cada pestaña (Películas, Series, Anime, K-drama, Novelas, Documentales, Infantil, En vivo) ----------
+  var SECQ = {};
+  function secBox(vkey, label) {
+    return '<div class="booksearch secq" style="margin:0 0 12px"><input class="in f" id="secQ" data-v="' + vkey + '" placeholder="Buscar en ' + esc(label) + '…" value="' + esc(SECQ[vkey] || '') + '" autocomplete="off" enterkeyhint="search"></div>';
+  }
+  function secMatch(list, q) {
+    var w = MV.norm(q).split(' ').filter(Boolean); if (!w.length) return list;
+    var out = list.filter(function (i) { var t = MV.norm((i.name || '') + ' ' + (i.orig || '')); return w.every(function (x) { return t.indexOf(x) >= 0; }); });
+    var q0 = MV.norm(q);
+    return out.sort(function (a, b) { return (MV.norm(a.name).indexOf(q0) === 0 ? 0 : 1) - (MV.norm(b.name).indexOf(q0) === 0 ? 0 : 1); });
+  }
+  document.addEventListener('input', function (e) {
+    var el = e.target; if (!el || el.id !== 'secQ') return;
+    clearTimeout(el._t); el._t = setTimeout(function () {
+      var v = el.getAttribute('data-v'); SECQ[v] = el.value; MV.rerender();
+      var n = document.getElementById('secQ'); if (n) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch (x) {} }
+    }, 300);
+  });
+  // Lo que tus addons tienen y no está en esta pestaña (solo películas y series)
+  var SECADD = {};
+  function secAddons(vkey, q, have) {
+    var el = document.getElementById('secAdd'); if (!el || !MV.stSearchAll || MV.isKids() || vkey === 'infantil') return;
+    var k = vkey + '|' + MV.norm(q); if (MV.norm(q).length < 3) return;
+    var fill = function () {
+      var r = SECADD[k], el2 = document.getElementById('secAdd'); if (!el2 || MV.norm(SECQ[vkey] || '') !== MV.norm(q)) return;
+      if (!r || r.loading) { el2.innerHTML = '<p class="muted" style="margin:10px 2px">Buscando también en tus addons…</p>'; return; }
+      var it = r.items.filter(function (i) { if (have[i.key]) return false; if (vkey === 'movies') return i.type === 'movie'; if (vkey === 'series' || vkey === 'kdrama' || vkey === 'novelas') return i.type === 'series'; return true; }).slice(0, 40)
+        .map(function (i) { var b = S.byKey[i.key]; if (!b) reg(i); return b || i; });
+      el2.innerHTML = it.length ? row('En tus addons', it, 'poster', it.length + '') : '';
+    };
+    if (!SECADD[k]) { SECADD[k] = { loading: true }; MV.stSearchAll(q).then(function (items) { SECADD[k] = { items: items }; }, function () { SECADD[k] = { items: [] }; }).then(fill); }
+    fill();
+  }
   function catalogView(vkey, title, items, kind) {
     if (!S.lists.some(MV.listOn)) return top(title) + emptyLists();
     var all = MV.visible(items);
+    var sq = (SECQ[vkey] || '').trim();
+    if (sq) {
+      var found = secMatch(all, sq), have = {}; found.forEach(function (i) { have[i.key] = 1; });
+      setTimeout(function () { secAddons(vkey, sq, have); }, 0);
+      return top(title) + loadingBlock() + secBox(vkey, title.toLowerCase()) + '<div id="secAdd"></div>' +
+        '<div class="fsum"><b>' + found.length + '</b> <span>' + (found.length === 1 ? 'resultado' : 'resultados') + ' en ' + esc(title.toLowerCase()) + ' para “' + esc(sq) + '”</span></div>' +
+        (found.length ? grid(found.slice(0, 300), kind, vkey) : '<div class="empty glass"><p class="muted">No está en ' + esc(title.toLowerCase()) + '. Mira arriba si tus addons lo tienen.</p></div>');
+    }
     // "Solo títulos con enlaces": los de esta sección se revisan primero; mientras tanto se avisa cuántos faltan
     var stPend = 0;
     if (P.stOnlyLinked && MV.stLinked) {
@@ -1676,7 +1718,7 @@
     var hid = MV.hiddenByFilters(items);
     if (hid) bar += '<div class="fsum hidn"><span>' + hid + (hid === 1 ? ' título oculto' : ' títulos ocultos') + ' por ' + [P.hideUnreleased !== false ? '“Ocultar lo que no se ha estrenado”' : '', P.latOnly ? '“Solo español latino”' : '', P.stOnlyLinked ? '“Solo títulos con enlaces”' : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' y $1') + '</span><button class="btn ghost sm f" data-act="showHidden">Verlos también</button></div>';
     else if (MV._showHidden && (P.latOnly || P.stOnlyLinked || P.hideUnreleased !== false)) bar += '<div class="fsum hidn"><span>Mostrando también lo que ocultan tus filtros</span><button class="btn ghost sm f" data-act="showHidden">Volver a ocultarlos</button></div>';
-    return top(title) + loadingBlock() + bar + (active.length || cur || mode !== 'rows' ? summary : '') +
+    return top(title) + loadingBlock() + secBox(vkey, title.toLowerCase()) + bar + (active.length || cur || mode !== 'rows' ? summary : '') +
       (list.length ? (mode === 'rows' && !cur && !ysel ? catRows(vkey, list, kind) : grid(list, kind, vkey)) : stPend && !active.length ? '<div class="empty glass"><h2>Revisando qué títulos tienen enlaces…</h2><p class="muted">Tienes activado “Solo títulos con enlaces”. Faltan ' + stPend + ' por revisar en esta sección; van apareciendo solos a medida que se confirman.</p><div class="btns" style="justify-content:center"><button class="btn f" data-act="stLinkToggle">Mostrar todo mientras tanto</button></div></div>' : '<div class="empty glass"><h2>' + (active.length ? 'Nada con esos filtros' : 'No hay contenido aquí todavía') + '</h2><p class="muted">' + (active.length ? 'Prueba quitando algún filtro.' : 'Se llena con lo que traen tus listas M3U o tu cuenta Xtream.') + '</p>' + (active.length ? '<div class="btns" style="justify-content:center"><button class="btn f" data-act="clearFilters" data-arg="' + vkey + '">Limpiar filtros</button></div>' : '') + '</div>');
   }
   function catMoreModal(vkey, filter) {
