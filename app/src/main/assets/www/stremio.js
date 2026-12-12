@@ -661,7 +661,7 @@
     // Plan A2: la lista de capítulos de TMDB (series nuevas o asiáticas que los addons aún no listan, o con el nombre en otro idioma).
     // Cada capítulo se pide a los addons como "tt…:temporada:capítulo", que es lo que entienden casi todos.
     function byTmdb() {
-      if (anim || !MV.tmdbTvInfo) return Promise.resolve([]);
+      if (!MV.tmdbTvInfo) return Promise.resolve([]);
       var m0 = /^tmdb:(\d+)/.exec(st.id || '');
       var idP = m0 ? Promise.resolve(+m0[1]) : item._tvId ? Promise.resolve(item._tvId) : MV.tmdbTvId ? MV.tmdbTvId(item) : Promise.resolve(null);
       return idP.then(function (tv) {
@@ -686,7 +686,8 @@
     return Promise.all(jobs).then(function (metas) {
       // Algunos catálogos (p. ej. Crunchyroll) dan la ficha pero sin números de capítulo: esa no sirve
       metas = metas.filter(function (m) { return m && eps(m).length; });
-      if (!metas.length) return byTmdb().then(function (t) { return t.length ? t : byName(); });
+      // Anime: primero Kitsu/Cinemeta por nombre; si tampoco, la lista de TMDB (como la versión de TV). Lo demás al revés.
+      if (!metas.length) return anim ? byName().then(function (n) { return n.length ? n : byTmdb(); }) : byTmdb().then(function (t) { return t.length ? t : byName(); });
       var meta = metas[0];
       var imdb = metas.map(function (m) { return m.imdb_id || (/^tt\d+$/.test(m.id) ? m.id : ''); }).filter(Boolean)[0] || (item._meta && item._meta.imdb) || '';
       if (imdb) MV.stAlt(st.id, imdb);
