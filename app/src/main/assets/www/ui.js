@@ -2109,7 +2109,9 @@
       src.textContent = 'FICHA: ' + m.source;
       // Con los géneros de la ficha, las relacionadas salen más precisas
       var rb = document.getElementById('related'); if (rb) rb.innerHTML = relatedHtml(it);
-      document.getElementById('mtitle').textContent = m.title || it.name;
+      // Si TMDB solo tiene el título en chino, japonés, coreano… se deja el que ya se ve (en español o inglés)
+      var nl = /[\u0400-\u04FF\u0590-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
+      document.getElementById('mtitle').textContent = m.title && !(nl.test(m.title) && !nl.test(it.name || '')) ? m.title : it.name;
       if (m.overview) setPlot(m.overview);
       var facts = [m.year, m.runtime, m.rating ? '★ ' + m.rating : ''].concat(m.genres || []).filter(Boolean);
       document.getElementById('facts').innerHTML = facts.map(function (f) { return '<span class="pill">' + esc(f) + '</span>'; }).join('');

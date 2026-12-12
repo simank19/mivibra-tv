@@ -92,11 +92,12 @@
   };
   var trRunning = false;
   /** Traduce en segundo plano (con tu clave de TMDB) los títulos de addons que vienen en inglés. */
+  var NONLAT = /[\u0400-\u04FF\u0590-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
   MV.stTranslate = function () {
     if (trRunning || MV.playing || !(S.prefs.tmdbKey || '').trim()) return;
     var es = ES(), seen = {};
     // Las series se revisan otra vez si se guardaron antes de reconocer novelas (v 2)
-    var todo = (S.items || []).filter(function (i) { if (!i.st || (es[i.st.id] && es[i.st.id].v === 3 && ('t' in es[i.st.id] || !es[i.st.id].n)) || seen[i.st.id]) return false; seen[i.st.id] = 1; return true; });
+    var todo = (S.items || []).filter(function (i) { if (!i.st || (es[i.st.id] && es[i.st.id].v === 4 && ('t' in es[i.st.id] || !es[i.st.id].n)) || seen[i.st.id]) return false; seen[i.st.id] = 1; return true; });
     if (!todo.length) return;
     trRunning = true;
     var n = 0, changed = 0, tids = 0;
@@ -104,6 +105,7 @@
       (S.items || []).forEach(function (it) {
         if (it.st && it.st.id === id && d.t && !it.tid) { it.tid = (it.type === 'series' ? 'tv' : 'movie') + ':' + d.t; tids++; }
         if (!it.st || it.st.id !== id) return;
+        if (!d.n && it.orig && d.v === 4 && NONLAT.test(it.name || '') && !NONLAT.test(it.orig)) it.name = it.orig + (it.year && !/\(\d{4}\)/.test(it.orig) ? ' (' + it.year + ')' : '');
         if (d.n) it.name = d.n + (it.year && !/\(\d{4}\)/.test(d.n) && it.type === 'movie' ? ' (' + it.year + ')' : it.year && it.type === 'series' && !/\(\d{4}\)/.test(d.n) ? ' (' + it.year + ')' : '');
         if (d.p) it.plot = d.p;
         if (d.g) { it.genre = d.g; it.group = catFor(d.g, /^Anime/.test(it.group || ''), it.type); }
@@ -122,7 +124,10 @@
           return isAnimeIt(it) ? (rs.filter(function (x) { return x.original_language === 'ja' || (x.genre_ids || []).indexOf(16) >= 0; })[0] || null) : rs[0] || null;
         });
       q.then(function (x) {
-        var d = x ? { v: 3, t: x.id || 0, ol: x.original_language || '', n: x.title || x.name || '', p: x.overview || '', g: (x.genre_ids || []).map(function (g) { return TMDB_G[g]; }).filter(Boolean).join(', ') } : { v: 3, n: '' };
+        // Si TMDB no tiene el título en español y devuelve el original en otro alfabeto (chino, japonés, coreano…), se deja el nombre del addon
+        var tn = x ? (x.title || x.name || '') : '';
+        if (tn && NONLAT.test(tn) && !NONLAT.test(it.orig || it.name || '')) tn = '';
+        var d = x ? { v: 4, t: x.id || 0, ol: x.original_language || '', n: tn, p: x.overview || '', g: (x.genre_ids || []).map(function (g) { return TMDB_G[g]; }).filter(Boolean).join(', ') } : { v: 4, n: '' };
         // Telenovela solo si TMDB la marca como tal (género "Soap"): nada de adivinar por país
         if (x && it.type === 'series' && (x.genre_ids || []).indexOf(10766) >= 0 && !/telenovela/i.test(d.g)) d.g = 'Telenovela' + (d.g ? ', ' + d.g : '');
         es[id] = d; if (d.n || d.p) { apply(id, d); changed++; }
