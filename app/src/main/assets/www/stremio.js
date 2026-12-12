@@ -528,6 +528,8 @@
     return S.prefs.latOnly && c.lat !== undefined && it.olang !== 'es' && !it.anime && !it.kdrama ? c.lat : c.ok;
   };
   /** Si después sí aparecieron capítulos, se quita la marca de "sin enlaces". */
+  /** Ya se revisó y ningún addon dio enlace directo (aunque sea una vez) */
+  MV.stNoLinks = function (it) { var c = it && it.st && lk()[it.st.type + ':' + it.st.id]; return !!(c && c.v === 2 && c.ok === false); };
   MV.stMarkAlive = function (it) {
     if (!it || !it.st) return; var k = it.st.type + ':' + it.st.id, c = lk()[k];
     if (c && !c.ok) { delete lk()[k]; MV.save('stLinks', lk()); MV._stLinkV = (MV._stLinkV || 0) + 1; }
@@ -540,13 +542,14 @@
     MV.save('stLinks', lk()); MV._stLinkV = (MV._stLinkV || 0) + 1;
   };
   var running = false, saveT = 0;
-  MV.stCheckLinks = function () {
-    if (running || MV.playing || !MV.S.prefs.stOnlyLinked) return;
+  MV.stCheckLinks = function (only) {
+    // only: revisar solo esos títulos (p. ej. lo que se ve en +18), aunque "Solo títulos con enlaces" esté apagado
+    if (running || MV.playing || (!only && !MV.S.prefs.stOnlyLinked)) return;
     var streamers = lists().filter(function (l) { var m = l.man || {}; return !m.resources || res(m, 'stream'); });
     if (!streamers.length) return;
     // Pendientes: sin revisar, o con un solo fallo de hace más de 6 h (se confirma antes de esconderlo)
     var need = function (i) { if (MV.stLinked(i) === undefined) return true; var c = lk()[i.st.type + ':' + i.st.id]; return !!(c && !c.ok && (c.miss || 1) < 2 && Date.now() - c.t > 6 * 3600e3); };
-    var todo = (MV.S.items || []).filter(function (i) { return i.st && !i.url && !i.xt && need(i); });
+    var todo = (MV.S.items || []).filter(function (i) { return i.st && !i.url && !i.xt && (!only || only[i.key]) && need(i); });
     if (!todo.length) return;
     running = true;
     var n = 0, found = 0;
@@ -556,7 +559,7 @@
       if (pr) for (var q = 0; q < todo.length; q++) if (pr[todo[q].key]) { pi = q; break; }
       var it = pi >= 0 ? todo.splice(pi, 1)[0] : todo.shift();
       if (it && !need(it)) return next();
-      if (!it) { if (--active > 0) return; running = false; MV.save('stLinks', lk()); MV._stLinkV = (MV._stLinkV || 0) + 1; if (found && MV.rerenderQuiet) MV.rerenderQuiet(); return; }
+      if (!it) { if (--active > 0) return; running = false; MV.save('stLinks', lk()); MV._stLinkV = (MV._stLinkV || 0) + 1; if ((found || only) && MV.rerenderQuiet) MV.rerenderQuiet(); return; }
       MV._stTorrents = 0;
       // Series: se usa el id real del primer capítulo que da el addon (y así se aprende su equivalente en IMDb)
       var idP = it.st.type !== 'series' ? Promise.resolve(it.st.id)

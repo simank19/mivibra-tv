@@ -2044,7 +2044,13 @@
     });
     if (ADS === 'az') list = list.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
     else if (ADS === 'new') list = list.slice().sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
+    // Lo de addons que ya se sabe que no tiene enlaces no se muestra; lo que se ve se va revisando solo
+    var dead = 0;
+    list = list.filter(function (i) { if (i.st && !i.url && MV.stNoLinks && MV.stNoLinks(i)) { dead++; return false; } return true; });
     var live = list.filter(function (i) { return i.type === 'live'; }), vod = list.filter(function (i) { return i.type !== 'live'; });
+    var chk = {}, nchk = 0; vod.slice(0, (limits['adult-vod'] || 60) + 20).forEach(function (i) { if (i.st && !i.url && MV.stLinked && MV.stLinked(i) === undefined) { chk[i.key] = 1; nchk++; } });
+    if (nchk && MV.stCheckLinks) { MV._stPrio = chk; clearTimeout(MV._adChk); MV._adChk = setTimeout(function () { MV.stCheckLinks(chk); }, 800); }
+    if (dead || nchk) head += '<p class="muted" style="margin:-4px 0 10px;font-size:13px">' + (nchk ? 'Revisando cuáles tienen enlace… ' : '') + (dead ? dead + ' sin enlace ocultos.' : '') + '</p>';
     var nLive = all.filter(function (i) { return i.type === 'live'; }).length, nVod = all.length - nLive;
     var bar = '<div class="chips" style="align-items:center">' +
       [['all', 'Todo', all.length], ['live', 'Canales', nLive], ['vod', 'Películas y series', nVod]].filter(function (t) { return t[0] === 'all' || t[2]; }).map(function (t) { return '<button class="chip f' + (ADT === t[0] ? ' on' : '') + '" data-act="adultType" data-arg="' + t[0] + '">' + t[1] + ' <small>' + t[2] + '</small></button>'; }).join('') +
