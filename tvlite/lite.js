@@ -21,7 +21,7 @@
       var x = new XMLHttpRequest();
       x.open(method, url, true); x.timeout = timeout || 30000;
       if (headers) for (var k in headers) if (headers.hasOwnProperty(k)) x.setRequestHeader(k, headers[k]);
-      x.onload = function () { if (x.status >= 200 && x.status < 400) res(x.responseText); else rej(new Error('El servidor respondió ' + x.status)); };
+      x.onload = function () { if (x.status >= 200 && x.status < 400) res(x.responseText); else { var e = new Error('El servidor respondió ' + x.status); e.status = x.status; e.body = x.responseText; rej(e); } };
       x.onerror = function () { rej(new Error('Sin conexión con el servidor')); };
       x.ontimeout = function () { rej(new Error('El servidor tardó demasiado')); };
       x.send(body || null);
@@ -221,18 +221,71 @@
 
   // ---------- Cuenta: inicio con código de Google y sincronización con lo que publicas ----------
   var S = { user: null, cfg: {}, udoc: {}, lists: [], prof: null, adult: false, adultUntil: 0, status: {}, tmdb: '', yt: '', sk: {} };
-  var FB = null;
-  function fbInit() {
-    if (FB) return FB;
-    if (!window.firebase || !C.firebase) return null;
-    try { if (!firebase.apps.length) firebase.initializeApp(C.firebase); FB = firebase; } catch (e) { FB = null; }
-    return FB;
+  // ---------- Cuenta sin el SDK de Firebase ----------
+  // En LG y Samsung la app corre desde archivos locales y el SDK de Firebase no deja iniciar sesión ahí
+  // (por eso el celular aceptaba y la TV no). Se usa la API REST de Firebase: mismo usuario, mismos datos.
+  var AUTH = null;
+  function apiKey() { return (C.firebase && C.firebase.apiKey) || ''; }
+  function proj() { return (C.firebase && C.firebase.projectId) || ''; }
+  function postJSON(u, o, h) { var hh = { 'Content-Type': 'application/json' }; if (h) for (var k in h) hh[k] = h[k]; return req('POST', u, JSON.stringify(o), hh).then(function (s) { return JSON.parse(s); }); }
+  function errMsg(e) { try { var b = JSON.parse(e.body || '{}'); return (b.error && (b.error.message || b.error)) || b.error_description || e.message; } catch (x) { return e.message; } }
+  function setAuth(a) { AUTH = a; if (a) save('auth', a); else { try { localStorage.removeItem('mvl:auth'); } catch (e) {} } }
+  function signInIdp(idt) {
+    return postJSON('https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=' + encodeURIComponent(apiKey()),
+      { postBody: 'id_token=' + encodeURIComponent(idt) + '&providerId=google.com', requestUri: 'http://localhost', returnSecureToken: true, returnIdpCredential: true })
+      .then(function (r) {
+        if (!r.idToken) throw new Error('Firebase no aceptó la cuenta');
+        setAuth({ uid: r.localId, email: r.email || '', idToken: r.idToken, refresh: r.refreshToken, exp: Date.now() + (+r.expiresIn || 3600) * 1000 });
+        return { user: { uid: AUTH.uid, email: AUTH.email } };
+      }, function (e) { throw new Error('No se pudo entrar a tu cuenta: ' + errMsg(e)); });
   }
+  /** Token vigente (se renueva solo cada hora) */
+  function token() {
+    if (!AUTH) return Promise.reject(new Error('Sin sesión'));
+    if (AUTH.exp - 120000 > Date.now()) return Promise.resolve(AUTH.idToken);
+    return req('POST', 'https://securetoken.googleapis.com/v1/token?key=' + encodeURIComponent(apiKey()), 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(AUTH.refresh), { 'Content-Type': 'application/x-www-form-urlencoded' })
+      .then(function (s) { var r = JSON.parse(s); AUTH.idToken = r.id_token; AUTH.refresh = r.refresh_token || AUTH.refresh; AUTH.exp = Date.now() + (+r.expires_in || 3600) * 1000; save('auth', AUTH); return AUTH.idToken; },
+        function (e) { if (e.status === 400) { setAuth(null); } throw e; });
+  }
+  function fbInit() { return C.firebase && C.firebase.apiKey ? true : null; }
   function authReady() {
     return new Promise(function (res) {
-      var f = fbInit(); if (!f) { res(null); return; }
-      var un = f.auth().onAuthStateChanged(function (u) { un(); res(u); });
+      var a = load('auth', null); if (!a || !a.refresh || !a.uid) { res(null); return; }
+      AUTH = a; token().then(function () { res({ uid: a.uid, email: a.email }); }, function (e) { res(e.status === 400 ? null : { uid: a.uid, email: a.email }); });
     });
+  }
+  function signOut() { setAuth(null); return Promise.resolve(); }
+  // Firestore REST: valores ⇄ JS
+  function fromV(v) {
+    if (!v) return null;
+    if ('stringValue' in v) return v.stringValue; if ('integerValue' in v) return +v.integerValue; if ('doubleValue' in v) return v.doubleValue;
+    if ('booleanValue' in v) return v.booleanValue; if ('nullValue' in v) return null; if ('timestampValue' in v) return v.timestampValue;
+    if ('mapValue' in v) return fromF(v.mapValue.fields || {});
+    if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromV);
+    if ('referenceValue' in v) return v.referenceValue; if ('geoPointValue' in v) return v.geoPointValue; if ('bytesValue' in v) return v.bytesValue;
+    return null;
+  }
+  function fromF(f) { var o = {}; for (var k in f) if (f.hasOwnProperty(k)) o[k] = fromV(f[k]); return o; }
+  function toV(x) {
+    if (x === null || x === undefined) return { nullValue: null };
+    if (typeof x === 'boolean') return { booleanValue: x };
+    if (typeof x === 'number') return isFinite(x) && Math.floor(x) === x && Math.abs(x) < 9e15 ? { integerValue: String(x) } : { doubleValue: isFinite(x) ? x : 0 };
+    if (typeof x === 'string') return { stringValue: x };
+    if (Array.isArray(x)) return { arrayValue: { values: x.map(toV) } };
+    if (typeof x === 'object') return { mapValue: { fields: toF(x) } };
+    return { stringValue: String(x) };
+  }
+  function toF(o) { var f = {}; for (var k in o) if (o.hasOwnProperty(k) && o[k] !== undefined) f[k] = toV(o[k]); return f; }
+  function docUrl(path) { return 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(proj()) + '/databases/(default)/documents/' + path; }
+  /** Lee un documento: {} si no existe */
+  function getDoc(path) {
+    return token().then(function (t) { return getJSON(docUrl(path), { Authorization: 'Bearer ' + t }); })
+      .then(function (d) { return d && d.fields ? fromF(d.fields) : {}; }, function (e) { if (e.status === 404) return {}; throw new Error(errMsg(e)); });
+  }
+  /** Escribe solo los campos indicados (como set con merge) */
+  function patchDoc(path, data, paths) {
+    var q = paths.map(function (p) { return 'updateMask.fieldPaths=' + encodeURIComponent(p); }).join('&');
+    return token().then(function (t) { return req('PATCH', docUrl(path) + '?' + q, JSON.stringify({ fields: toF(data) }), { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }); });
   }
   function deviceLogin(onCode) {
     return postForm('https://oauth2.googleapis.com/device/code', { client_id: C.tvClientId, scope: 'openid email profile' }).then(function (d) {
@@ -244,17 +297,24 @@
           if (Date.now() > until) { rej(new Error('El código venció. Pide uno nuevo.')); return; }
           setTimeout(function () {
             req('POST', 'https://oauth2.googleapis.com/token', 'client_id=' + encodeURIComponent(C.tvClientId) + '&client_secret=' + encodeURIComponent(C.tvClientSecret || '') + '&device_code=' + encodeURIComponent(d.device_code) + '&grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:device_code'), { 'Content-Type': 'application/x-www-form-urlencoded' })
-              .then(function (s) { var t = JSON.parse(s); if (t.id_token) res(t.id_token); else tick(); }, function () { tick(); });
+              .then(function (s) { var t = JSON.parse(s); if (t.id_token) res(t.id_token); else tick(); }, function (e) {
+                var er = ''; try { er = JSON.parse(e.body || '{}').error || ''; } catch (x) {}
+                if (er === 'authorization_pending') tick();
+                else if (er === 'slow_down') { wait += 5000; tick(); }
+                else if (er === 'access_denied') rej(new Error('Rechazaste el acceso en el celular. Inténtalo otra vez.'));
+                else if (er === 'expired_token') rej(new Error('El código venció. Pide uno nuevo.'));
+                else if (er) rej(new Error('Google no aceptó el inicio de sesión (' + er + ')'));
+                else tick();
+              });
           }, wait);
         })();
       });
-    }).then(function (idt) { return FB.auth().signInWithCredential(firebase.auth.GoogleAuthProvider.credential(idt)); });
+    }).then(signInIdp);
   }
-  function fs() { return FB.firestore(); }
   /** Lee lo publicado (listas y claves) y tus datos (perfiles, Mi lista, Continuar viendo) */
   function syncLoad() {
-    var cfgP = fs().collection('app').doc('config').get().then(function (d) { return d.exists ? d.data() || {} : {}; }).catch(function (e) { S.cfgErr = e.message; return load('cfg', {}); });
-    var userP = fs().collection('mivibra').doc(S.user.uid).get().then(function (d) { return d.exists ? d.data() || {} : {}; }).catch(function () { return load('udoc', {}); });
+    var cfgP = getDoc('app/config').catch(function (e) { S.cfgErr = e.message; return load('cfg', {}); });
+    var userP = getDoc('mivibra/' + S.user.uid).catch(function () { return load('udoc', {}); });
     return Promise.all([cfgP, userP]).then(function (r) {
       S.cfg = r[0] || {}; S.udoc = r[1] || {};
       var small = {}; ['lists', 'tmdbKey', 'ytKey', 'streamKeys', 'kidsGroups'].forEach(function (k) { if (S.cfg[k] != null) small[k] = S.cfg[k]; }); save('cfg', small);
@@ -277,9 +337,9 @@
   function pushPdata() {
     clearTimeout(pushT);
     pushT = setTimeout(function () {
-      if (!FB || !S.user || !S.prof) return;
+      if (!AUTH || !S.user || !S.prof) return;
       var o = { pdata: {} }; o.pdata[S.prof.id] = pdata(); o.updatedAt = Date.now();
-      fs().collection('mivibra').doc(S.user.uid).set(o, { merge: true }).catch(function () {});
+      patchDoc('mivibra/' + S.user.uid, o, ['pdata.`' + String(S.prof.id).replace(/[`\\]/g, '\\$&') + '`', 'updatedAt']).catch(function () {});
     }, 2500);
   }
   function webKey(it) { return (it.k === 2 ? 'series:' : it.k === 1 ? 'movie:' : 'live:') + norm(clean(it.n).t + (it.k === 1 && it.y ? ' ' + it.y : '')); }
@@ -841,9 +901,9 @@
   var SONGS = null;
   function loadSongs() {
     if (SONGS) return Promise.resolve(SONGS);
-    return fs().collection('app').doc('musica').get().then(function (d) {
-      var x = d.exists ? d.data() || {} : {}, k = Math.max(1, +x.chunks || 1), first = x.items || [], jobs = [];
-      for (var i = 1; i < k; i++) jobs.push(fs().collection('app').doc('musica-' + i).get().then(function (c) { return (c.exists && c.data().items) || []; }));
+    return getDoc('app/musica').then(function (x) {
+      var k = Math.max(1, +x.chunks || 1), first = x.items || [], jobs = [];
+      for (var i = 1; i < k; i++) jobs.push(getDoc('app/musica-' + i).then(function (c) { return c.items || []; }));
       return Promise.all(jobs).then(function (r) { SONGS = [].concat.apply(first, r); return SONGS; });
     }).catch(function () { SONGS = S.cfg.musicaExtra || []; return SONGS; });
   }
@@ -978,7 +1038,7 @@
       '<div class="panel"><h2 style="margin-top:0">Tus listas</h2><p class="mut" style="font-size:18px;margin-bottom:8px">Son las que publicas desde la app (celular o Android TV). Se renuevan solas cada 12 horas.</p>' + (st || '<p class="mut">No tienes listas publicadas.</p>') +
       '<div style="margin-top:14px">' + f('btn', '⟳ Actualizar listas ahora', function () { LOADING = 'Actualizando listas…'; toast('Actualizando listas…'); syncLoad().then(function () { return loadLists(true); }).then(function () { TREND = null; toast('Listas actualizadas'); rerenderKeep(); }); }, 'srel') + '</div></div>' +
       '<div class="panel"><h2 style="margin-top:0">Cuenta</h2><p style="font-size:20px">' + esc(S.user && S.user.email || '') + '</p><p class="mut" style="font-size:18px">Perfiles, Mi lista, Continuar viendo y calificaciones se comparten con la app.</p><div style="margin-top:12px">' +
-      f('btn ghost', 'Cambiar de perfil', function () { go('profiles', {}, { replace: true }); }, 'sprof') + f('btn ghost', 'Cerrar sesión', function () { FB.auth().signOut().then(function () { S.user = null; S.prof = null; stack = []; go('login', {}, { replace: true }); }); }, 'sout') + '</div></div>' +
+      f('btn ghost', 'Cambiar de perfil', function () { go('profiles', {}, { replace: true }); }, 'sprof') + f('btn ghost', 'Cerrar sesión', function () { signOut().then(function () { S.user = null; S.prof = null; stack = []; go('login', {}, { replace: true }); }); }, 'sout') + '</div></div>' +
       '<div class="panel"><h2 style="margin-top:0">Esta versión</h2><p class="mut" style="font-size:18px">MiVibra TV para ' + (window.webOS ? 'LG' : window.tizen ? 'Samsung' : 'televisor') + ' · ' + esc(VERSION) + '. Para Perfiles, claves, control parental y +18 usa los ajustes de la app en el celular o Android TV: aquí se reflejan solos.</p></div>';
   };
 
