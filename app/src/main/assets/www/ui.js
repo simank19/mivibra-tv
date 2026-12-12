@@ -1408,7 +1408,8 @@
     var list = channelsOf(liveCat, all);
     if ((SECQ.live || '').trim()) list = secMatch(all, SECQ.live);
     var lim = limits.live || 150;
-    return top('En vivo', tvTabs('live')) + loadingBlock() + secBox('live', 'canales en vivo') + filt +
+    if ((SECQ.live || '').trim()) return top('En vivo', tvTabs('live')) + loadingBlock() + secBox('live', 'canales en vivo') + '<div id="secBody"><div class="fsum"><b>' + list.length + '</b> <span>canales para “' + esc(SECQ.live.trim()) + '”</span></div>' + (list.length ? grid(list.slice(0, 300), 'ch', 'live-q') : '<div class="empty glass"><p class="muted">No hay canales con ese nombre.</p></div>') + '</div>';
+    return top('En vivo', tvTabs('live')) + loadingBlock() + secBox('live', 'canales en vivo') + '<div id="secBody">' + filt +
       '<div class="live"><div class="cats glass">' + cats.map(function (c) {
         return '<button class="cat f' + (c.name === liveCat ? ' on' : '') + '" data-act="liveCat" data-arg="' + esc(c.name) + '" data-fid="cat-' + MV.hash(c.name) + '"><span>' + esc(c.name) + '</span><small>' + c.count + '</small></button>';
       }).join('') + '</div><div class="chlist glass">' +
@@ -1420,7 +1421,7 @@
           (nn.now ? '<div class="prog"><i style="width:' + Math.round((Date.now() - nn.now.s) / (nn.now.e - nn.now.s) * 100) + '%"></i></div>' : '') + '</div>' +
           (fav ? '<span class="fav">' + IC.starFill.replace('<svg', '<svg width="18" height="18"') + '</span>' : '') + '</button>';
       }).join('') + (list.length > lim ? '<button class="btn ghost more f" data-act="more" data-arg="live">Ver más (' + (list.length - lim) + ')</button>' : '') : '<p class="muted" style="padding:20px">No hay canales en esta categoría.</p>') +
-      '</div></div>' + (MV.device.tv ? '<p class="muted" style="margin-top:10px;font-size:13px">Consejo: con el botón Menú del control (o Y en el mando) agregas el canal enfocado a favoritos.</p>' : '');
+      '</div></div></div>' + (MV.device.tv ? '<p class="muted" style="margin-top:10px;font-size:13px">Consejo: con el botón Menú del control (o Y en el mando) agregas el canal enfocado a favoritos.</p>' : '');
   };
   function channelsOf(cat, all) {
     if (cat === 'Todos') return all;
@@ -1630,13 +1631,19 @@
     var q0 = MV.norm(q);
     return out.sort(function (a, b) { return (MV.norm(a.name).indexOf(q0) === 0 ? 0 : 1) - (MV.norm(b.name).indexOf(q0) === 0 ? 0 : 1); });
   }
+  // Al escribir solo se cambia lo de abajo (la caja no se vuelve a dibujar: así el teclado no pierde el espacio ni las letras)
   document.addEventListener('input', function (e) {
     var el = e.target; if (!el || el.id !== 'secQ') return;
     clearTimeout(el._t); el._t = setTimeout(function () {
-      var v = el.getAttribute('data-v'); SECQ[v] = el.value; MV.rerender();
-      var n = document.getElementById('secQ'); if (n) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch (x) {} }
-    }, 300);
+      var v = el.getAttribute('data-v'); SECQ[v] = el.value;
+      if (v === 'adult') { ADQ = el.value; limits['adult-live'] = limits['adult-vod'] = 60; }
+      var ob = document.getElementById('secBody'), fn = VIEWS[v];
+      if (!ob || !fn) return;
+      var tmp = document.createElement('div'); tmp.innerHTML = fn();
+      var nb = tmp.querySelector('#secBody'); if (nb) ob.innerHTML = nb.innerHTML;
+    }, 280);
   });
+  document.addEventListener('keydown', function (e) { var el = e.target; if (el && el.id === 'secQ' && e.key === 'Enter') { MV._typedAt = Date.now(); el.blur(); } });
   // Lo que tus addons tienen y no está en esta pestaña (solo películas y series)
   var SECADD = {};
   function secAddons(vkey, q, have) {
@@ -1659,9 +1666,9 @@
     if (sq) {
       var found = secMatch(all, sq), have = {}; found.forEach(function (i) { have[i.key] = 1; });
       setTimeout(function () { secAddons(vkey, sq, have); }, 0);
-      return top(title) + loadingBlock() + secBox(vkey, title.toLowerCase()) + '<div id="secAdd"></div>' +
+      return top(title) + loadingBlock() + secBox(vkey, title.toLowerCase()) + '<div id="secBody"><div id="secAdd"></div>' +
         '<div class="fsum"><b>' + found.length + '</b> <span>' + (found.length === 1 ? 'resultado' : 'resultados') + ' en ' + esc(title.toLowerCase()) + ' para “' + esc(sq) + '”</span></div>' +
-        (found.length ? grid(found.slice(0, 300), kind, vkey) : '<div class="empty glass"><p class="muted">No está en ' + esc(title.toLowerCase()) + '. Mira arriba si tus addons lo tienen.</p></div>');
+        (found.length ? grid(found.slice(0, 300), kind, vkey) : '<div class="empty glass"><p class="muted">No está en ' + esc(title.toLowerCase()) + '. Mira arriba si tus addons lo tienen.</p></div>') + '</div>';
     }
     // "Solo títulos con enlaces": los de esta sección se revisan primero; mientras tanto se avisa cuántos faltan
     var stPend = 0;
@@ -1718,8 +1725,8 @@
     var hid = MV.hiddenByFilters(items);
     if (hid) bar += '<div class="fsum hidn"><span>' + hid + (hid === 1 ? ' título oculto' : ' títulos ocultos') + ' por ' + [P.hideUnreleased !== false ? '“Ocultar lo que no se ha estrenado”' : '', P.latOnly ? '“Solo español latino”' : '', P.stOnlyLinked ? '“Solo títulos con enlaces”' : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' y $1') + '</span><button class="btn ghost sm f" data-act="showHidden">Verlos también</button></div>';
     else if (MV._showHidden && (P.latOnly || P.stOnlyLinked || P.hideUnreleased !== false)) bar += '<div class="fsum hidn"><span>Mostrando también lo que ocultan tus filtros</span><button class="btn ghost sm f" data-act="showHidden">Volver a ocultarlos</button></div>';
-    return top(title) + loadingBlock() + secBox(vkey, title.toLowerCase()) + bar + (active.length || cur || mode !== 'rows' ? summary : '') +
-      (list.length ? (mode === 'rows' && !cur && !ysel ? catRows(vkey, list, kind) : grid(list, kind, vkey)) : stPend && !active.length ? '<div class="empty glass"><h2>Revisando qué títulos tienen enlaces…</h2><p class="muted">Tienes activado “Solo títulos con enlaces”. Faltan ' + stPend + ' por revisar en esta sección; van apareciendo solos a medida que se confirman.</p><div class="btns" style="justify-content:center"><button class="btn f" data-act="stLinkToggle">Mostrar todo mientras tanto</button></div></div>' : '<div class="empty glass"><h2>' + (active.length ? 'Nada con esos filtros' : 'No hay contenido aquí todavía') + '</h2><p class="muted">' + (active.length ? 'Prueba quitando algún filtro.' : 'Se llena con lo que traen tus listas M3U o tu cuenta Xtream.') + '</p>' + (active.length ? '<div class="btns" style="justify-content:center"><button class="btn f" data-act="clearFilters" data-arg="' + vkey + '">Limpiar filtros</button></div>' : '') + '</div>');
+    return top(title) + loadingBlock() + secBox(vkey, title.toLowerCase()) + '<div id="secBody">' + bar + (active.length || cur || mode !== 'rows' ? summary : '') +
+      (list.length ? (mode === 'rows' && !cur && !ysel ? catRows(vkey, list, kind) : grid(list, kind, vkey)) : stPend && !active.length ? '<div class="empty glass"><h2>Revisando qué títulos tienen enlaces…</h2><p class="muted">Tienes activado “Solo títulos con enlaces”. Faltan ' + stPend + ' por revisar en esta sección; van apareciendo solos a medida que se confirman.</p><div class="btns" style="justify-content:center"><button class="btn f" data-act="stLinkToggle">Mostrar todo mientras tanto</button></div></div>' : '<div class="empty glass"><h2>' + (active.length ? 'Nada con esos filtros' : 'No hay contenido aquí todavía') + '</h2><p class="muted">' + (active.length ? 'Prueba quitando algún filtro.' : 'Se llena con lo que traen tus listas M3U o tu cuenta Xtream.') + '</p>' + (active.length ? '<div class="btns" style="justify-content:center"><button class="btn f" data-act="clearFilters" data-arg="' + vkey + '">Limpiar filtros</button></div>' : '') + '</div>') + '</div>';
   }
   function catMoreModal(vkey, filter) {
     var cats = (MV._catAll || {})[vkey] || [], q = MV.norm(filter || '');
@@ -2042,17 +2049,16 @@
     var bar = '<div class="chips" style="align-items:center">' +
       [['all', 'Todo', all.length], ['live', 'Canales', nLive], ['vod', 'Películas y series', nVod]].filter(function (t) { return t[0] === 'all' || t[2]; }).map(function (t) { return '<button class="chip f' + (ADT === t[0] ? ' on' : '') + '" data-act="adultType" data-arg="' + t[0] + '">' + t[1] + ' <small>' + t[2] + '</small></button>'; }).join('') +
       [['', 'Orden de la lista'], ['az', 'A–Z'], ['new', 'Recientes']].map(function (o) { return '<button class="chip f' + (ADS === o[0] ? ' on' : '') + '" data-act="adultSort" data-arg="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
-      '<input class="in f" id="adultQ" placeholder="Buscar en Adultos…" value="' + esc(ADQ) + '" style="max-width:300px;margin-left:auto" autocomplete="off" enterkeyhint="search"></div>' +
+      '</div>' +
       (gnames.length > 1 ? '<div class="chips"><button class="chip f' + (!ADG ? ' on' : '') + '" data-act="adultGroup" data-arg="">Todas las categorías</button>' + gnames.map(function (g) { return '<button class="chip f' + (ADG === g ? ' on' : '') + '" data-act="adultGroup" data-arg="' + esc(g) + '">' + esc(g) + ' <small>' + groups[g] + '</small></button>'; }).join('') + '</div>' : '');
-    if (!list.length) return head + bar + '<div class="empty glass"><h2>Nada con ese filtro</h2><p class="muted">Prueba otra palabra o quita los filtros.</p><div class="btns" style="justify-content:center"><button class="btn f" data-act="adultClear">Quitar filtros</button></div></div>';
-    return head + bar + (live.length ? '<h3 style="margin:8px 0">Canales <small class="muted">' + live.length + '</small></h3>' + grid(live, 'ch', 'adult-live') : '') +
-      (vod.length ? '<h3 style="margin:18px 0 8px">Películas y series <small class="muted">' + vod.length + '</small></h3>' + grid(vod, 'poster', 'adult-vod') : '');
+    head += secBox('adult', 'adultos');
+    if (!list.length) return head + '<div id="secBody">' + bar + '<div class="empty glass"><h2>Nada con ese filtro</h2><p class="muted">Prueba otra palabra o quita los filtros.</p><div class="btns" style="justify-content:center"><button class="btn f" data-act="adultClear">Quitar filtros</button></div></div></div>';
+    return head + '<div id="secBody">' + bar + (live.length ? '<h3 style="margin:8px 0">Canales <small class="muted">' + live.length + '</small></h3>' + grid(live, 'ch', 'adult-live') : '') +
+      (vod.length ? '<h3 style="margin:18px 0 8px">Películas y series <small class="muted">' + vod.length + '</small></h3>' + grid(vod, 'poster', 'adult-vod') : '') + '</div>';
   };
   var ADQ = '', ADT = 'all', ADG = '', ADS = '';
   VIEWS.adult.after = function () {
-    var q = document.getElementById('adultQ'); if (!q) return;
-    q.addEventListener('input', function () { clearTimeout(q.t); q.t = setTimeout(function () { ADQ = q.value; limits['adult-live'] = limits['adult-vod'] = 60; MV.rerender(); var n = document.getElementById('adultQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); });
-    q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { MV._typedAt = Date.now(); q.blur(); } });
+    if (SECQ.adult != null && SECQ.adult !== ADQ) SECQ.adult = ADQ;
   };
   VIEWS.docs = function () { return catalogView('docs', 'Documentales', S.items.filter(function (i) { return i.doc && i.type !== 'live'; })); };
 
@@ -5519,7 +5525,7 @@
   ACT.adultType = function (t) { ADT = t; ADG = ''; limits['adult-live'] = limits['adult-vod'] = 60; MV.rerender(); };
   ACT.adultGroup = function (g) { ADG = g || ''; limits['adult-live'] = limits['adult-vod'] = 60; MV.rerender(); };
   ACT.adultSort = function (v) { ADS = v || ''; MV.rerender(); };
-  ACT.adultClear = function () { ADQ = ''; ADT = 'all'; ADG = ''; ADS = ''; MV.rerender(); };
+  ACT.adultClear = function () { ADQ = ''; SECQ.adult = ''; ADT = 'all'; ADG = ''; ADS = ''; MV.rerender(); };
   Object.assign(ACT, UL_ACTS, HW_ACT);
   MV.ACT = ACT;
   // Búsqueda por voz con el botón del control: en Juegos busca juegos, en lo demás busca películas, series y canales
