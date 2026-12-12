@@ -2535,6 +2535,7 @@
       for (pi = 0; pi < pool.length; pi++) { r = pool[pi]; if (!vis[r.it.key]) continue; sc = scoreRow(r, q, qw); if (sc > 0) { scored.push({ it: r.it, sc: sc }); hits.push(r); } }
     }
     SRCH = { q: q, ref: idx, vis: vis, rows: hits };
+    SHOWN = {}; scored.forEach(function (x) { SHOWN[x.it.key] = 1; });
     scored.sort(function (a, b) { return b.sc - a.sc; });
     searchSug(q, scored);
     var roms = MV.isKids() ? [] : (MV.load('roms', []) || []).filter(isGame).filter(function (r) { var n = MV.norm(r.name); return qw.every(function (w) { return n.indexOf(w) >= 0 || n.split(' ').some(function (x) { return near(w, x); }); }); }).slice(0, 30);
@@ -2562,7 +2563,7 @@
     fillActor(); addonFind(query);
   }
   // ---------- Buscar también en tus addons (lo que no está en los catálogos ya leídos) ----------
-  var ADDQ = {}, addonTimer = null, addonQ = '';
+  var ADDQ = {}, addonTimer = null, addonQ = '', SHOWN = {};
   function addonFind(q0) {
     if (MV.isKids() || !MV.stSearchAll || !(S.lists || []).some(function (l) { return l.type === 'stremio'; })) return;
     var k = MV.norm(q0); if (k.length < 3) return;
@@ -2572,8 +2573,7 @@
       if (ADDQ[k]) return fillAddon();
       ADDQ[k] = { loading: true }; fillAddon();
       MV.stSearchAll(q0).then(function (items) {
-        // Solo lo que no está ya en tus listas
-        ADDQ[k] = { items: items.filter(function (it) { return !S.byKey[it.key]; }) };
+        ADDQ[k] = { items: items };
       }, function () { ADDQ[k] = { items: [] }; }).then(fillAddon);
     }, 500);
   }
@@ -2581,8 +2581,10 @@
     var el = document.getElementById('addonRes'), r = ADDQ[addonQ];
     if (!el || MV.norm(query) !== addonQ) return;
     if (!r || r.loading) { el.innerHTML = '<p class="muted" style="margin:6px 2px">Buscando también en tus addons…</p>'; return; }
-    var items = (r.items || []).slice(0, 40); items.forEach(reg);
-    el.innerHTML = items.length ? row('En tus addons', items, 'poster', (r.items || []).length + '') : '';
+    // Solo lo que no salió ya arriba (aunque esté en tus listas escondido como repetido)
+    var all = (r.items || []).filter(function (it) { return !SHOWN[it.key]; });
+    var items = all.slice(0, 40).map(function (it) { var b = S.byKey[it.key]; if (!b) reg(it); return b || it; });
+    el.innerHTML = items.length ? row('En tus addons', items, 'poster', all.length + '') : '';
   }
   // ---------- Búsqueda inteligente: actores y directores (TMDB) y cartelera ----------
   var smart = '', SMART = {}, PERSON = {}, personQ = '';
