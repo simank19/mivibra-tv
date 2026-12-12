@@ -114,18 +114,29 @@
         const M = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
         const files = await M.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
         const opts = (d, q) => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_' + q + '/float16/1/pose_landmarker_' + q + '.task', delegate: d }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.55 });
-        let lmk; try { lmk = await M.PoseLandmarker.createFromOptions(files, opts('GPU', 'full')); } catch (e) { lmk = await M.PoseLandmarker.createFromOptions(files, opts('CPU', 'lite')); }
+        let lmk, gpu = true; try { lmk = await M.PoseLandmarker.createFromOptions(files, opts('GPU', 'full')); } catch (e) { gpu = false; lmk = await M.PoseLandmarker.createFromOptions(files, opts('CPU', 'lite')); }
         const slot = this.players.findIndex((p) => !p); if (slot < 0) throw new Error('Ya hay 4 jugadores');
         const P = { conn: { open: true, send() {}, close() {} }, slot, lm: null, ts: 0, rx: 0, paused: false, color: COLORS[slot], local: true };
         this.players[slot] = P; this.on = true;
         const KEEP = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 7, 8, 19, 20, 21, 22, 31, 32];
-        const L = this.local = { stream, v, lmk, P, run: true, last: 0 };
+        const L = this.local = { stream, v, lmk, P, run: true, last: 0, t0: performance.now(), seen: 0, fails: 0, switching: false, hint: 0 };
+        // En varios PC la detección por tarjeta gráfica (GPU) arranca pero nunca ve a nadie: si en 5 s no aparece nadie, se cambia al procesador (CPU)
+        const toCpu = async () => {
+          if (L.switching || !gpu) return; L.switching = true; gpu = false;
+          this.status('Ajustando la detección para este equipo…', false);
+          try { const n = await M.PoseLandmarker.createFromOptions(files, opts('CPU', 'lite')); try { L.lmk.close(); } catch (e) {} L.lmk = lmk = n; L.t0 = performance.now(); } catch (e) {}
+          L.switching = false;
+        };
         const loop = () => {
           if (!L.run) return;
           requestAnimationFrame(loop);
-          const now = performance.now(); if (now - L.last < 30 || v.readyState < 2) return; L.last = now;
-          let r; try { r = lmk.detectForVideo(v, now); } catch (e) { return; }
+          const now = performance.now(); if (now - L.last < 30 || v.readyState < 2 || L.switching) return; L.last = now;
+          let r; try { r = lmk.detectForVideo(v, now); } catch (e) { if (++L.fails > 20) toCpu(); return; }
           const lm = r.landmarks && r.landmarks[0], wl = r.worldLandmarks && r.worldLandmarks[0];
+          if (lm) L.seen = now;
+          else if (!L.seen && now - L.t0 > 5000 && gpu) toCpu();
+          else if (now - (L.seen || L.t0) > 4000 && now - L.hint > 4000) { L.hint = now; this.status('No te veo: aléjate de la cámara hasta que se vea todo tu cuerpo y que haya buena luz', false); }
+          if (lm && L.hint) { L.hint = 0; this.status('¡Te veo! Levanta la mano para usar el menú', true); }
           // espejado como la cámara frontal del celular: tu derecha es la derecha del avatar
           this.data(lm ? { t: 'p', v: 2, ts: Math.round(now), m: 1, l: KEEP.map((i) => [1 - lm[i].x, lm[i].y, lm[i].visibility]), w: wl ? KEEP.map((i) => [-wl[i].x, wl[i].y, wl[i].z]) : undefined } : { t: 'p', l: null }, P);
         };
@@ -170,6 +181,7 @@
 .mvh-dim{position:fixed;inset:0;z-index:40;background:rgba(8,9,12,.55);display:none}
 html:not(.q0) .mvh-dim{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .mvh-dim.on{display:block}
+#connect{z-index:46}
 .mvh-menu{position:fixed;z-index:41;left:8vw;top:50%;transform:translateY(-50%);width:min(470px,42vw);padding:24px 24px 20px;display:none;
   background:rgba(30,32,36,.78);border:1px solid rgba(255,255,255,.22);border-radius:24px;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 20px 50px -20px rgba(0,0,0,.7);color:#fff;font-family:Manrope,Inter,system-ui,sans-serif}
 .mvh-menu.on{display:block}
