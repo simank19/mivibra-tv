@@ -124,6 +124,9 @@
   }
   MV.VIEWS.libreria = function () {
     MV.VIEWS.libreria.after = MV.VIEWS.libreria.after || function () {
+      // Al llegar al final se cargan solos los siguientes (antes había que tocar «Ver más» cada 150)
+      var mb = document.querySelector('[data-act="lbMore"]');
+      if (mb && window.IntersectionObserver) { var io = new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); LIM += 300; MV.rerender(); } }, { rootMargin: '600px' }); io.observe(mb); }
       var q = document.getElementById('lbQ');
       if (q) q.addEventListener('input', function () { clearTimeout(q.t); q.t = setTimeout(function () { Q = q.value.trim(); MV.rerender(); var n = document.getElementById('lbQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 450); });
     };
@@ -466,7 +469,7 @@
         publish(raw(), ids.length + (ids.length === 1 ? ' libro eliminado' : ' libros eliminados'), true);
       });
     },
-    lbMore: function () { LIM += 150; MV.rerender(); },
+    lbMore: function () { LIM += 300; MV.rerender(); },
     lbSaveForm: function () {
       readForm(); var b = F;
       if (!b.nombre || !/^https?:\/\//.test(b.url || '')) return MV.toast('Escribe el título y un enlace que empiece por https://', 4000);
