@@ -241,10 +241,8 @@
           if (!c || !c.id || /^(tv|channel|channels|events?|radio)$/i.test(c.type || '') || ADULT_RX.test((c.name || '') + ' ' + c.id)) return false;
           return (c.extra || []).some(function (e) { return e && e.name === 'search'; }) || (c.extraSupported || []).indexOf('search') >= 0;
         });
-        // Un catálogo de búsqueda por tipo basta
-        var byType = {}; cats.forEach(function (c) { if (!byType[c.type]) byType[c.type] = c; });
-        return Promise.all(Object.keys(byType).map(function (ty) {
-          var c = byType[ty];
+        // Se busca en todos sus catálogos con búsqueda (como la versión de TV): cada uno puede traer títulos distintos (temporadas, otros nombres)
+        return Promise.all(cats.map(function (c) {
           return withTimeout(MV.getJSON(b + '/catalog/' + c.type + '/' + encodeURIComponent(c.id) + '/search=' + encodeURIComponent(q) + '.json'), 12000)
             .then(function (j) { return ((j && j.metas) || []).filter(function (m) { return m && m.id && m.name && !ADULT_RX.test(m.name + ' ' + (m.genres || []).join(' ')); }).slice(0, 40).map(function (m) { return metaItem(m, c, list, man); }); })
             .catch(function () { return []; });
