@@ -14,14 +14,18 @@ object Archives {
             SevenZ.list(File(path))
         }
         "rar" -> try { rar(path) { a -> a.fileHeaders.filter { !it.isDirectory }.map { it.fileName.replace('\\', '/') to it.fullUnpackSize } } } catch (e: Rar5) { LibArc.list(path) }
-        else -> java.util.zip.ZipFile(path).use { z -> z.entries().toList().filter { !it.isDirectory }.map { it.name to it.size } }
+        else -> try { java.util.zip.ZipFile(path).use { z -> z.entries().toList().filter { !it.isDirectory }.map { it.name to it.size } } }
+            catch (e: java.util.zip.ZipException) { LibArc.list(path) }   // zip con nombres raros o marcas que Java no acepta
     }
+    /** Mismo nombre aunque el comprimido guarde letras como ä, ñ o é con otra codificación (salen como «�») */
+    fun same(a: String, b: String) = a == b || loose(a) == loose(b)
+    private fun loose(s: String) = s.replace('\\', '/').map { if (it.code in 32..126) it.lowercaseChar() else '?' }.joinToString("").replace(Regex("\\?+"), "?")
 
     /** Huellas CRC32 de los archivos de adentro */
     fun crcs(path: String): List<Long> = when (kind(path)) {
         "7z" -> if (android.os.Build.VERSION.SDK_INT >= 26) SevenZ.crcs(File(path)) else emptyList()
         "rar" -> try { rar(path) { a -> a.fileHeaders.filter { !it.isDirectory }.map { it.fileCRC.toLong() and 0xFFFFFFFFL } } } catch (e: Rar5) { emptyList() }
-        else -> java.util.zip.ZipFile(path).use { z -> z.entries().toList().filter { !it.isDirectory }.map { it.crc } }
+        else -> try { java.util.zip.ZipFile(path).use { z -> z.entries().toList().filter { !it.isDirectory }.map { it.crc } } } catch (e: java.util.zip.ZipException) { emptyList() }
     }
 
     /** Saca los archivos pedidos (por nombre completo) a la carpeta, cada uno con su nombre sin carpetas. */
@@ -41,13 +45,18 @@ object Archives {
                     }
                 }
             } } catch (e: Rar5) { LibArc.extract(path, names, dir, tick) }
-            else -> java.util.zip.ZipFile(path).use { z ->
-                for (e in z.entries().toList().filter { !it.isDirectory && it.name in names }) {
-                    z.getInputStream(e).use { inp -> File(dir, File(e.name).name).outputStream().buffered(256 * 1024).use { o ->
+            else -> try { java.util.zip.ZipFile(path).use { z ->
+                val all = z.entries().toList().filter { !it.isDirectory }
+                for (e in all.filter { en -> en.name in names || names.any { same(it, en.name) } }) {
+                    val want = if (e.name in names) e.name else names.first { same(it, e.name) }
+                    z.getInputStream(e).use { inp -> File(dir, File(want).name).outputStream().buffered(256 * 1024).use { o ->
                         val buf = ByteArray(256 * 1024)
                         while (true) { val n = inp.read(buf); if (n < 0) break; o.write(buf, 0, n); tick(n) }
                     } }
                 }
+            } } catch (e: java.util.zip.ZipException) {
+                // «invalid CEN header (encrypted entry?)»: Java rechaza el zip entero por una marca o un nombre raro; libarchive sí lo abre
+                LibArc.extract(path, names, dir, tick)
             }
         }
     }
@@ -106,8 +115,8 @@ object LibArc {
             val e = me.zhanghai.android.libarchive.Archive.readNextHeader(a)
             if (e == 0L) break
             val n = name(e)
-            if (isDir(e) || n !in names) { me.zhanghai.android.libarchive.Archive.readDataSkip(a); continue }
-            val f = File(dir, File(n).name)
+            if (isDir(e) || (n !in names && names.none { Archives.same(it, n) })) { me.zhanghai.android.libarchive.Archive.readDataSkip(a); continue }
+            val f = File(dir, File(if (n in names) n else names.first { Archives.same(it, n) }).name)
             android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_CREATE or android.os.ParcelFileDescriptor.MODE_TRUNCATE or android.os.ParcelFileDescriptor.MODE_WRITE_ONLY).use { pfd ->
                 me.zhanghai.android.libarchive.Archive.readDataIntoFd(a, pfd.fd)
             }
