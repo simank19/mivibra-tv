@@ -2539,7 +2539,7 @@
     var counts = {}; STYPES.forEach(function (t) { counts[t[0]] = t[0] === 'games' ? roms.length : t[0] === 'all' ? scored.length + roms.length : scored.filter(function (x) { return typeOk(x.it, t[0]); }).length; });
     if (searchType !== 'all' && !counts[searchType]) searchType = 'all';
     tbox.innerHTML = STYPES.filter(function (t) { return t[0] === 'all' || counts[t[0]]; }).map(function (t) { return '<button class="chip f' + (searchType === t[0] ? ' on' : '') + '" data-act="stype" data-arg="' + t[0] + '">' + t[1] + ' <small>' + counts[t[0]] + '</small></button>'; }).join('');
-    if (!scored.length && !roms.length) { box.innerHTML = '<div id="actorRes"></div><div class="empty glass"><h2>Sin resultados para “' + esc(query) + '”</h2><p class="muted">Revisa la escritura o prueba con menos palabras.' + (P.tmdbKey ? ' También puedes buscarlo en Descubrir.' : '') + '</p></div>'; return; }
+    if (!scored.length && !roms.length) { setTimeout(function () { addonFind(query); }, 0); box.innerHTML = '<div id="actorRes"></div><div id="addonRes"></div><div class="empty glass"><h2>Sin resultados para “' + esc(query) + '”</h2><p class="muted">Revisa la escritura o prueba con menos palabras.' + (P.tmdbKey ? ' También puedes buscarlo en Descubrir.' : '') + '</p></div>'; return; }
     var html = '';
     if (searchType === 'all') {
       var best = scored.filter(function (x) { return x.sc >= 700; }).slice(0, 12).map(function (x) { return x.it; });
@@ -2556,8 +2556,31 @@
       var items = scored.filter(function (x) { return typeOk(x.it, searchType); }).map(function (x) { return x.it; });
       html = grid(items, searchType === 'live' ? 'ch' : 'poster', 'search');
     }
-    box.innerHTML = '<div id="actorRes"></div>' + html;
-    fillActor();
+    box.innerHTML = '<div id="actorRes"></div><div id="addonRes"></div>' + html;
+    fillActor(); addonFind(query);
+  }
+  // ---------- Buscar también en tus addons (lo que no está en los catálogos ya leídos) ----------
+  var ADDQ = {}, addonTimer = null, addonQ = '';
+  function addonFind(q0) {
+    if (MV.isKids() || !MV.stSearchAll || !(S.lists || []).some(function (l) { return l.type === 'stremio'; })) return;
+    var k = MV.norm(q0); if (k.length < 3) return;
+    addonQ = k; fillAddon();
+    clearTimeout(addonTimer);
+    addonTimer = setTimeout(function () {
+      if (ADDQ[k]) return fillAddon();
+      ADDQ[k] = { loading: true }; fillAddon();
+      MV.stSearchAll(q0).then(function (items) {
+        // Solo lo que no está ya en tus listas
+        ADDQ[k] = { items: items.filter(function (it) { return !S.byKey[it.key]; }) };
+      }, function () { ADDQ[k] = { items: [] }; }).then(fillAddon);
+    }, 500);
+  }
+  function fillAddon() {
+    var el = document.getElementById('addonRes'), r = ADDQ[addonQ];
+    if (!el || MV.norm(query) !== addonQ) return;
+    if (!r || r.loading) { el.innerHTML = '<p class="muted" style="margin:6px 2px">Buscando también en tus addons…</p>'; return; }
+    var items = (r.items || []).slice(0, 40); items.forEach(reg);
+    el.innerHTML = items.length ? row('En tus addons', items, 'poster', (r.items || []).length + '') : '';
   }
   // ---------- Búsqueda inteligente: actores y directores (TMDB) y cartelera ----------
   var smart = '', SMART = {}, PERSON = {}, personQ = '';

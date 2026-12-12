@@ -149,7 +149,7 @@
     // Rápida: ~500 por catálogo. Completa (en segundo plano): sigue pidiendo páginas hasta que el addon no tenga más.
     // Los topes son los mismos en todos los equipos, así el celular y la TV muestran lo mismo.
     var tvLow = MV.device && MV.device.tv && !MV.device.desktop;
-    var LIM = deep ? (tvLow ? { cat: 1500, pages: 80, genres: 40, cats: 120, total: 15000 } : { cat: 3000, pages: 160, genres: 60, cats: 160, total: 30000 }) : { cat: 500, pages: 25, genres: 12, cats: 90, total: 8000 };
+    var LIM = deep ? (tvLow ? { cat: 4000, pages: 200, genres: 80, cats: 250, total: 50000 } : { cat: 10000, pages: 500, genres: 200, cats: 500, total: 150000 }) : { cat: 1000, pages: 50, genres: 30, cats: 200, total: 20000 };
     var b = base(list.url);
     return MV.stremioManifest(list.url).then(function (man) {
       list.man = { name: man.name, resources: man.resources, types: man.types, idPrefixes: man.idPrefixes, logo: man.logo || '' };
@@ -215,6 +215,50 @@
             metas.forEach(function (m) {
               if (out.length >= LIM.total) return;
               if (!m || !m.id || seen[c.type + m.id]) return; seen[c.type + m.id] = 1;
+              out.push(metaItem(m, c, list, man));
+            });
+          });
+        });
+      }
+      function worker() { var c = queue.shift(); return c ? runOne(c).catch(function () {}).then(worker) : Promise.resolve(); }
+      for (var w = 0; w < 6; w++) workers.push(worker());
+      return Promise.all(workers).then(function () { assemble(); list._stFailed = failedCats; return out; });
+    });
+  };
+  /** Buscar en vivo en tus addons (los que tienen búsqueda): trae títulos que no están en los catálogos que ya se leyeron.
+   *  Nunca trae +18 (eso queda en su sección). */
+  var ADULT_RX = /(xxx|\+ ?18|18 ?\+|\badult|porn|er[oó]tic|hentai|playboy|sexy|sensual|onlyfans|brazzers)/i;
+  var MANC = {};
+  MV.stSearchAll = function (q) {
+    q = String(q || '').trim(); if (q.length < 2) return Promise.resolve([]);
+    var ls = (S.lists || []).filter(function (l) { return l && l.type === 'stremio' && l.url && (!MV.listOn || MV.listOn(l)); });
+    var seenB = {};
+    var jobs = ls.filter(function (l) { var b = base(l.url); if (seenB[b]) return false; seenB[b] = 1; return true; }).map(function (list) {
+      var b = base(list.url);
+      return (MANC[b] ? Promise.resolve(MANC[b]) : withTimeout(MV.stremioManifest(list.url), 10000).then(function (m) { MANC[b] = m; return m; })).then(function (man) {
+        if ((man.behaviorHints && man.behaviorHints.adult) || ADULT_RX.test((list.name || '') + ' ' + (man.name || '') + ' ' + (man.id || ''))) return [];
+        var cats = (man.catalogs || []).filter(function (c) {
+          if (!c || !c.id || /^(tv|channel|channels|events?|radio)$/i.test(c.type || '') || ADULT_RX.test((c.name || '') + ' ' + c.id)) return false;
+          return (c.extra || []).some(function (e) { return e && e.name === 'search'; }) || (c.extraSupported || []).indexOf('search') >= 0;
+        });
+        // Un catálogo de búsqueda por tipo basta
+        var byType = {}; cats.forEach(function (c) { if (!byType[c.type]) byType[c.type] = c; });
+        return Promise.all(Object.keys(byType).map(function (ty) {
+          var c = byType[ty];
+          return withTimeout(MV.getJSON(b + '/catalog/' + c.type + '/' + encodeURIComponent(c.id) + '/search=' + encodeURIComponent(q) + '.json'), 12000)
+            .then(function (j) { return ((j && j.metas) || []).filter(function (m) { return m && m.id && m.name && !ADULT_RX.test(m.name + ' ' + (m.genres || []).join(' ')); }).slice(0, 40).map(function (m) { return metaItem(m, c, list, man); }); })
+            .catch(function () { return []; });
+        })).then(function (r) { return [].concat.apply([], r); });
+      }).catch(function () { return []; });
+    });
+    return Promise.all(jobs).then(function (r) {
+      var seen = {}, out = [];
+      [].concat.apply([], r).forEach(function (it) { if (!seen[it.key]) { seen[it.key] = 1; out.push(it); } });
+      return out;
+    });
+  };
+  /** Un título del addon → película o serie de MiVibra */
+  function metaItem(m, c, list, man) {
               var year = String(m.releaseInfo || m.year || '').slice(0, 4);
               var t = m.type === 'movie' || m.type === 'series' ? m.type : /^(series|anime|tv ?shows?|shows?)$/i.test(c.type) ? 'series' : 'movie';
               // Tipo propio del addon (por ejemplo "Porn"): se recuerda para pedirle los enlaces con ese tipo
@@ -224,7 +268,7 @@
               var nm = (es && es.n) || m.name;
               var name = nm + (/^\d{4}$/.test(year) && !/\(\d{4}\)/.test(nm) ? ' (' + year + ')' : '');
               var gtxt = (es && es.g) || (m.genres || []).join(', ');
-              out.push({
+              return ({
                 // La clave sigue siendo la del nombre original: así no se pierde el avance al traducirse
                 key: (t === 'series' ? 'series:' : 'movie:') + MV.norm(m.name + (t === 'movie' && year ? ' ' + year : '')),
                 type: t, name: name, year: /^\d{4}$/.test(year) ? year : '', orig: m.name,
@@ -235,15 +279,7 @@
                 group: catFor(gtxt, isAnime, t), src: (list.name || man.name) + ' · ' + (c.name || ''),
                 st: TYH[m.id] ? { id: m.id, type: t, list: list.id, ty: TYH[m.id] } : { id: m.id, type: t, list: list.id }, list: list.id, url: ''
               });
-            });
-          });
-        });
-      }
-      function worker() { var c = queue.shift(); return c ? runOne(c).catch(function () {}).then(worker) : Promise.resolve(); }
-      for (var w = 0; w < 6; w++) workers.push(worker());
-      return Promise.all(workers).then(function () { assemble(); list._stFailed = failedCats; return out; });
-    });
-  };
+  }
 
   /** Enlaces para ver: se piden a todos los addons que ofrecen "stream" para ese tipo e id. */
   // Ids alternos: si el catálogo usa ids propios (tmdb:, de AnimeStream, etc.) y los addons de enlaces solo entienden IMDb (tt…)

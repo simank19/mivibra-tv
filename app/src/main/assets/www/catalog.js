@@ -1582,7 +1582,7 @@
 
   // ---------- Carga y combinación de todas las listas ----------
   function retag(o) { if (o.type === 'book') return o; try { return tags(o); } catch (e) { return o; } }
-  var ST_V = 6, ST_SESSION = {}; // sube cuando cambia la forma de leer los addons (fuerza recargarlos)
+  var ST_V = 7, ST_SESSION = {}; // sube cuando cambia la forma de leer los addons (fuerza recargarlos)
   /** Versión de TV: las listas que solo la app sabe leer (plugins, Jellyfin, Plex, páginas web, MAC…) se leen aquí y se le pasan */
   MV.natLoadOthers = function (each) {
     var NT = { m3u: 1, url: 1, file: 1, xtream: 1, stremio: 1, '': 1 };
