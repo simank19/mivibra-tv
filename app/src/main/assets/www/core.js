@@ -397,6 +397,13 @@
     root = root || MV.scope();
     // Primero el contenido (no el menú lateral): así el menú se cierra al elegir una sección
     var el = root.querySelector('[data-autofocus].f') || root.querySelector('.view-in .f.on') || root.querySelector('.view-in .f') || root.querySelector('.main .f') || root.querySelector('.f');
+    // En celular y tablet nunca se pone el cursor solo en una caja de texto: abría el teclado y escondía la barra de abajo
+    var touch = !(MV.device && MV.device.tv) && (('ontouchstart' in window) || navigator.maxTouchPoints > 0);
+    if (el && touch && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.hasAttribute('data-autofocus')) {
+      var all = root.querySelectorAll('.view-in .f, .main .f'); el = null;
+      for (var i = 0; i < all.length; i++) if (!/^(INPUT|TEXTAREA|SELECT)$/.test(all[i].tagName)) { el = all[i]; break; }
+      if (!el) return;
+    }
     if (el) { el.focus({ preventScroll: true }); reveal(el); }
   };
   var fastMove = false;
