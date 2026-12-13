@@ -196,6 +196,15 @@
     if (MV.adultOk()) mid.push(['adult', 'Adultos', IC.adult]);
     return [all[0]].concat(mid);   // Ajustes ya no va en el menú: está arriba, en el botón del perfil
   }
+  // +18 se vuelve a bloquear al salir de la app (no al abrir el reproductor: ahí la app también queda oculta)
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden || !S.adultUntil) return;
+    setTimeout(function () {
+      if (!document.hidden || MV.playing || !S.adultUntil) return;
+      S.adultUntil = 0;
+      if (MV.viewName && MV.viewName() === 'adult') MV.go('home'); else MV.rerender && MV.rerender();
+    }, 1500);
+  });
   // Al vencerse los 30 minutos, Adultos desaparece del menú (y si estabas ahí, vuelves a Inicio)
   var adultWas = false;
   setInterval(function () {
@@ -2055,7 +2064,7 @@
     if (!MV.adultOk()) return top('Adultos') + '<div class="empty glass"><h2>Contenido bloqueado</h2><p class="muted">Ábrelo desde Utilidades con el PIN.</p><div class="btns" style="justify-content:center"><button class="btn f" data-act="adultOpen" data-autofocus>Ingresar PIN</button></div></div>';
     var all = adultItems();
     var head = top('Adultos', '<button class="pill f" data-act="adultLock">' + IC.lock.replace('<svg', '<svg width="18" height="18"') + 'Bloquear</button>') +
-      '<p class="muted" style="margin:0 0 12px">Se bloquea solo a los 30 minutos o al tocar Bloquear.</p>';
+      '<p class="muted" style="margin:0 0 12px">Se bloquea solo a los 30 minutos, al salir de la app o al tocar Bloquear.</p>';
     if (!all.length) return head + '<div class="empty glass"><h2>No hay contenido +18 en tus listas</h2></div>';
     // Buscador y filtros propios de esta sección (no aparecen en el buscador general)
     var q = MV.norm(ADQ.trim()), groups = {};
@@ -3897,6 +3906,8 @@
    * o = { title, it, list: [{url, name, ua, ref}], addon: () => Promise<{type,id}|null>, opts }
    */
   function smartPick(o) {
+    // Si se acaba de elegir fuente para este mismo título, no se vuelve a abrir la ventana (toques dobles)
+    if (MV._spLast && MV._spLast.t === o.title && Date.now() - MV._spLast.at < 2500) return Promise.reject(new Error('repetido'));
     var SRC = [], done = false, best = -1, touched = false, addonsDone = !o.addon, probing = 0, qi = 0, BUSY = {};
     // cuenta de un enlace Xtream (servidor + usuario): de a una prueba por cuenta
     function acctOf(u) { var m = /^https?:\/\/([^\/]+)\/(?:movie|series|live)\/([^\/]+)\//i.exec(String(u || '')); return m ? (m[1] + '|' + m[2]).toLowerCase() : ''; }
@@ -4028,7 +4039,13 @@
     }
     return new Promise(function (resolve, reject) {
       MV._spPick = function (i) {
-        var x = SRC[+i]; if (!x) return; done = true; MV.closeModal(true);
+        var x = SRC[+i]; if (!x) return; done = true;
+        // El toque que eligió la fuente no debe caer en el capítulo o botón que queda debajo al cerrarse (volvía a abrir esta ventana)
+        var until = Date.now() + 900, blk = function (ev) { if (Date.now() < until) { ev.stopPropagation(); ev.preventDefault(); } };
+        ['click', 'pointerup', 'touchend', 'mouseup'].forEach(function (t) { document.addEventListener(t, blk, true); });
+        setTimeout(function () { ['click', 'pointerup', 'touchend', 'mouseup'].forEach(function (t) { document.removeEventListener(t, blk, true); }); }, 950);
+        MV._spLast = { t: o.title, at: Date.now() };
+        MV.closeModal(true);
         // Las demás quedan de respaldo: primero las que respondieron
         var rest = SRC.filter(function (y) { return y !== x; }).sort(function (a, b) { return (b.ok ? 1 : 0) - (a.ok ? 1 : 0); }).map(function (y) { return y.url; });
         resolve({ url: x.url, ua: x.ua || '', ref: x.ref || '', lid: x.lid || '', src: x.src || '', alts: rest.slice(0, 8) });
