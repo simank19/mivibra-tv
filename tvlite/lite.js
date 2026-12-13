@@ -251,7 +251,7 @@
   function authReady() {
     return new Promise(function (res) {
       var a = load('auth', null); if (!a || !a.refresh || !a.uid) { res(null); return; }
-      AUTH = a; token().then(function () { res({ uid: a.uid, email: a.email }); }, function (e) { res(e.status === 400 ? null : { uid: a.uid, email: a.email }); });
+      AUTH = a; token().then(function () { res({ uid: a.uid, email: a.email }); }, function (e) { if (e.status === 400) save('lastErr', 'la sesión guardada ya no sirve: ' + errMsg(e)); res(e.status === 400 ? null : { uid: a.uid, email: a.email }); });
     });
   }
   function signOut() { setAuth(null); return Promise.resolve(); }
@@ -291,14 +291,15 @@
     return postForm('https://oauth2.googleapis.com/device/code', { client_id: C.tvClientId, scope: 'openid email profile' }).then(function (d) {
       if (!d.device_code) throw new Error(d.error_description || 'Google no entregó el código');
       onCode(d.user_code, d.verification_url || 'https://www.google.com/device');
-      var wait = Math.max(5, d.interval || 5) * 1000, until = Date.now() + (d.expires_in || 1800) * 1000;
+      var wait = Math.max(5, d.interval || 5) * 1000, until = Date.now() + (d.expires_in || 1800) * 1000, netErr = 0;
       return new Promise(function (res, rej) {
         (function tick() {
           if (Date.now() > until) { rej(new Error('El código venció. Pide uno nuevo.')); return; }
           setTimeout(function () {
             req('POST', 'https://oauth2.googleapis.com/token', 'client_id=' + encodeURIComponent(C.tvClientId) + '&client_secret=' + encodeURIComponent(C.tvClientSecret || '') + '&device_code=' + encodeURIComponent(d.device_code) + '&grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:device_code'), { 'Content-Type': 'application/x-www-form-urlencoded' })
-              .then(function (s) { var t = JSON.parse(s); if (t.id_token) res(t.id_token); else tick(); }, function (e) {
+              .then(function (s) { var t = {}; try { t = JSON.parse(s); } catch (x) {} if (t.id_token) res(t.id_token); else if (t.access_token) rej(new Error('Google aprobó pero no entregó la identidad (falta el permiso «openid»)')); else tick(); }, function (e) {
                 var er = ''; try { er = JSON.parse(e.body || '{}').error || ''; } catch (x) {}
+                if (!er) { netErr++; if (netErr >= 4) { rej(new Error('El TV no logra hablar con Google para confirmar el código (' + (e.status ? 'respuesta ' + e.status : 'sin respuesta: puede ser la red o el DNS del TV') + ')')); return; } }
                 if (er === 'authorization_pending') tick();
                 else if (er === 'slow_down') { wait += 5000; tick(); }
                 else if (er === 'access_denied') rej(new Error('Rechazaste el acceso en el celular. Inténtalo otra vez.'));
@@ -309,8 +310,9 @@
           }, wait);
         })();
       });
-    }).then(signInIdp);
+    }).then(function (idt) { if (LOGIN_STEP) LOGIN_STEP('Google aprobó ✓ Entrando a tu cuenta MiVibra…'); return signInIdp(idt); });
   }
+  var LOGIN_STEP = null;
   /** Lee lo publicado (listas y claves) y tus datos (perfiles, Mi lista, Continuar viendo) */
   function syncLoad() {
     var cfgP = getDoc('app/config').catch(function (e) { S.cfgErr = e.message; return load('cfg', {}); });
@@ -581,15 +583,18 @@
   SCREENS.login = function (a) {
     if (!C.firebase || !C.tvClientId) return '<div class="center"><h1>Falta configurar la cuenta</h1><p class="mut">Esta instalación no trae los datos de la cuenta MiVibra.</p></div>';
     return '<div class="center"><h1>Inicia sesión</h1><p class="mut" style="font-size:24px">Con tu cuenta MiVibra ves las listas que tienes publicadas, tus perfiles, Mi lista y Continuar viendo.</p>' +
-      (a.code ? '<p style="font-size:26px;margin-top:30px">En tu celular abre <b>' + esc(a.url) + '</b> y escribe:</p><div class="code">' + esc(a.code) + '</div><p class="mut">Esperando que confirmes en el celular…</p>' :
+      (a.step ? '<p style="font-size:28px;margin-top:40px">' + esc(a.step) + '</p>' :
+      a.code ? '<p style="font-size:26px;margin-top:30px">En tu celular abre <b>' + esc(a.url) + '</b> y escribe:</p><div class="code">' + esc(a.code) + '</div><p class="mut">Esperando que confirmes en el celular…</p>' :
         a.err ? '<p style="color:#FF8A80;font-size:22px;margin:20px 0">' + esc(a.err) + '</p>' : '') +
-      '<div style="margin-top:30px">' + (a.code ? '' : f('btn', a.busy ? 'Pidiendo código…' : 'Iniciar sesión con Google', startLogin, 'login')) + '</div></div>';
+      '<div style="margin-top:30px">' + (a.code || a.step ? '' : f('btn', a.busy ? 'Pidiendo código…' : 'Iniciar sesión con Google', startLogin, 'login')) + '</div>' +
+      (!a.code && !a.step && !a.err && load('lastErr', '') ? '<p class="mut" style="font-size:18px;margin-top:26px">Último problema: ' + esc(load('lastErr', '')) + '</p>' : '') + '</div>';
   };
   function startLogin() {
     go('login', { busy: true }, { replace: true });
+    LOGIN_STEP = function (t) { go('login', { step: t }, { replace: true }); };
     deviceLogin(function (code, url) { go('login', { code: code, url: url }, { replace: true }); })
-      .then(function (r) { S.user = r.user; afterLogin(); })
-      .catch(function (e) { go('login', { err: e.message || 'No se pudo iniciar sesión' }, { replace: true }); });
+      .then(function (r) { LOGIN_STEP = null; save('lastErr', ''); S.user = r.user; try { afterLogin(); } catch (e) { save('lastErr', 'después de entrar: ' + e.message); go('login', { err: 'Entraste, pero algo falló al abrir: ' + e.message }, { replace: true }); } })
+      .catch(function (e) { LOGIN_STEP = null; var m = e.message || 'No se pudo iniciar sesión'; save('lastErr', m); go('login', { err: m }, { replace: true }); });
   }
   function avatar(a) { a = String(a || ''); if (!a) return 'avatars/fluent/woman_light.webp'; return /^(https?:|data:)/.test(a) ? a : a.replace(/^\//, ''); }
   SCREENS.profiles = function () {
