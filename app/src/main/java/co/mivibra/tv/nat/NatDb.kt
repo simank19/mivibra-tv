@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * el catálogo entero en memoria y en TV con poca RAM el sistema la cerraba).
  * kind: 0 canal en vivo, 1 película, 2 serie (una fila por serie; los capítulos se piden al abrirla).
  */
-class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db", null, 6) {
+class NatDb private constructor(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "nativo.db", null, 6) {
     // Lectura y escritura a la vez (antes, mientras cargaba una lista, las pantallas esperaban y se sentía lento)
     init { setWriteAheadLoggingEnabled(true) }
     companion object {
@@ -158,7 +158,17 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
             db.execSQL("UPDATE items SET list=? WHERE list=?", arrayOf(list, tmp))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-        try { adultByContent(list) } catch (_: Exception) {}
+        try { adultByContent(list); adultLists() } catch (_: Exception) {}
+    }
+    fun adultLists(): Int {
+        var n = 0
+        try {
+            val ls = org.json.JSONArray(appCtx.getSharedPreferences("nat", 0).getString("lists", "[]"))
+            for (i in 0 until ls.length()) { val l = ls.optJSONObject(i) ?: continue
+                if (!Rules.adult(l.optString("name") + " " + l.optString("url"))) continue
+                n += writableDatabase.compileStatement("UPDATE items SET adult=1, kids=0 WHERE list=? AND adult=0").apply { bindString(1, l.optString("id")) }.executeUpdateDelete() }
+        } catch (_: Exception) {}
+        return n
     }
     /** Categorías +18 que no lo dicen en el nombre (p. ej. «Japón», «Asia»): si buena parte de sus títulos
      *  son códigos tipo SIRO-5347, solo números largos o títulos +18, la categoría completa pasa a +18 */
@@ -288,6 +298,8 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
             setMeta("adultv", "3"); extra = 1
         }
         if (meta("adultc") != "1") { adultByContent(); setMeta("adultc", "1"); extra = 1 }
+        // Listas o addons +18 por su nombre (p. ej. «Adult Video HD»): todo lo suyo va solo a la sección +18
+        if (adultLists() > 0) extra = 1
         val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val ver = "2|$y"
         if (meta("genv") != ver) { db.execSQL("UPDATE items SET gen=-1 WHERE kind IN (1,2)"); setMeta("genv", ver) }

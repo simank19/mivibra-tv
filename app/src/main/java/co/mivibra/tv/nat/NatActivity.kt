@@ -160,6 +160,7 @@ private fun NatApp(onClose: () -> Unit) {
     var adult by remember { mutableStateOf(false) }
     var afterAdult by remember { mutableStateOf<String?>(null) }
     var askAdult by remember { mutableStateOf(false) }
+    var askCreate by remember { mutableStateOf(false) }
     fun reload(force: Boolean) {
         scope.launch {
             loading = "Preparando…"
@@ -212,7 +213,7 @@ private fun NatApp(onClose: () -> Unit) {
                         n.key == "adult" -> when {
                             me.kids -> {}
                             // Primero hay que crear el usuario +18 y su PIN: en los Ajustes de esta versión (no en la anterior)
-                            Profiles.adultPin(ctx).isBlank() -> { coll = "settings"; android.widget.Toast.makeText(ctx, "Crea el usuario +18 y su PIN en la parte «+18» de Ajustes", android.widget.Toast.LENGTH_LONG).show() }
+                            Profiles.adultPin(ctx).isBlank() -> askCreate = true
                             adult -> coll = "adult"
                             else -> { afterAdult = "adult"; askAdult = true }
                         }
@@ -256,6 +257,7 @@ private fun NatApp(onClose: () -> Unit) {
                 }
             }
             detail?.let { DetailScreen(it, onClose = { detail = null }, onOpen = { x -> detail = null; go(x) }) }
+            if (askCreate) AdultCreateDialog(onDone = { askCreate = false; adult = true; coll = "adult" }, onCancel = { askCreate = false })
             if (askAdult) PinDialog("PIN +18", Profiles.adultPin(ctx), onOk = { askAdult = false; adult = true; afterAdult?.let { coll = it }; afterAdult = null }, onCancel = { askAdult = false; afterAdult = null })
             series?.let { SeriesScreen(it, onClose = { series = null }) }
         }
@@ -848,6 +850,36 @@ private fun PinDialog(title: String, hash: String, onOk: () -> Unit, onCancel: (
             if (bad) Text("PIN incorrecto", color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(14.dp))
             Pill("Cancelar", false) { onCancel() }
+        }
+    }
+}
+
+/** Crear el usuario +18 aquí mismo (antes llevaba a Ajustes): usuario, contraseña y PIN rápido */
+@Composable
+private fun AdultCreateDialog(onDone: () -> Unit, onCancel: () -> Unit) {
+    val ctx = LocalContext.current
+    var user by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }; var pin by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf("") }
+    BackHandler { onCancel() }
+    Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
+        Column(Modifier.background(Color(0xFF1A1C21), RoundedCornerShape(18.dp)).padding(30.dp).width(520.dp)) {
+            Text("Contenido +18", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Crea el usuario adulto. Con el PIN de 4 dígitos abres +18; los perfiles infantiles nunca lo ven.", color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+            TxtField(user, { user = it; err = "" }, "Usuario", false)
+            TxtField(pass, { pass = it; err = "" }, "Contraseña (mínimo 8)", true)
+            NumField(pin, { pin = it.take(4); err = "" }, "PIN rápido (4 dígitos)")
+            if (err.isNotBlank()) Text(err, color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.padding(top = 14.dp)) {
+                Pill("Crear y entrar", false) {
+                    if (user.isBlank() || pass.length < 8 || pin.length != 4) { err = "Escribe usuario, contraseña de 8 o más y PIN de 4 dígitos"; return@Pill }
+                    co.mivibra.tv.MainActivity.runJs("MV.ACT.natAdultCreate(" + JSONObject.quote(JSONObject().put("user", user.trim()).put("pass", pass).put("pin", pin).toString()) + ")")
+                    // Queda guardado ya aquí (la app lo sincroniza después con tu cuenta)
+                    ctx.getSharedPreferences("nat", 0).edit().putString("adultPin", Profiles.hash(pin)).apply()
+                    onDone()
+                }
+                Spacer(Modifier.width(10.dp))
+                Pill("Cancelar", false) { onCancel() }
+            }
         }
     }
 }
