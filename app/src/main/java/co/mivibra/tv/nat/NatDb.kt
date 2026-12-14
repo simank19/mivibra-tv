@@ -158,6 +158,20 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
             db.execSQL("UPDATE items SET list=? WHERE list=?", arrayOf(list, tmp))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        try { adultByContent(list) } catch (_: Exception) {}
+    }
+    /** Categorías +18 que no lo dicen en el nombre (p. ej. «Japón», «Asia»): si buena parte de sus títulos
+     *  son códigos tipo SIRO-5347, solo números largos o títulos +18, la categoría completa pasa a +18 */
+    fun adultByContent(list: String? = null) {
+        val db = writableDatabase
+        val tot = HashMap<String, IntArray>()
+        db.rawQuery("SELECT grp, name FROM items WHERE kind IN (1,2) AND adult=0" + (if (list != null) " AND list=?" else ""), if (list != null) arrayOf(list) else null).use { c ->
+            while (c.moveToNext()) { val g = c.getString(0) ?: ""; val n = c.getString(1) ?: ""
+                val a = tot.getOrPut(g) { IntArray(2) }; a[0]++; if (Rules.adultCode(n)) a[1]++ } }
+        val bad = tot.filter { (_, a) -> a[1] >= 3 && a[1] * 4 >= a[0] }.keys
+        if (bad.isEmpty()) return
+        db.beginTransaction()
+        try { bad.forEach { g -> db.execSQL("UPDATE items SET adult=1, kids=0 WHERE grp=?", arrayOf<Any>(g)) }; db.setTransactionSuccessful() } finally { db.endTransaction() }
     }
     /** Si la lectura se corta: lo ya leído vuelve a la lista (nada se borra) */
     fun keepTmp(list: String, tmp: String) { writableDatabase.execSQL("UPDATE items SET list=? WHERE list=?", arrayOf(list, tmp)) }
@@ -273,6 +287,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
                 db.setTransactionSuccessful() } finally { db.endTransaction() }
             setMeta("adultv", "3"); extra = 1
         }
+        if (meta("adultc") != "1") { adultByContent(); setMeta("adultc", "1"); extra = 1 }
         val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val ver = "2|$y"
         if (meta("genv") != ver) { db.execSQL("UPDATE items SET gen=-1 WHERE kind IN (1,2)"); setMeta("genv", ver) }
@@ -356,6 +371,9 @@ object Rules {
     @Volatile var kidsGroups: Set<String> = emptySet()
     fun adult(grp: String) = ADULT.containsMatchIn(grp)
     fun adultName(name: String) = ADULT_NAME.containsMatchIn(name)
+    /** Códigos de videos para adultos japoneses (SIRO-5347, ABP-123, FC2-PPV-1234567) o títulos que son solo un número largo */
+    private val ADULT_CODE = Regex("(?i)^\\s*(fc2[- ]?ppv[- ]?\\d+|[a-z]{2,6}-\\d{3,5}|\\d{6,})(\\s|\\(|$)")
+    fun adultCode(name: String) = adultName(name) || ADULT_CODE.containsMatchIn(name)
     fun kids(kind: Int, grp: String, name: String): Boolean {
         if (adult(grp)) return false
         if (grp in kidsGroups) return true
