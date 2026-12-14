@@ -3,6 +3,13 @@ rules_version = '2';
 // Cada usuario sube solo en su carpeta (podcasts/SU_UID/…), audio de hasta 300 MB; los usuarios con sesión los escuchan.
 service firebase.storage {
   match /b/{bucket}/o {
+    // MiVibra eBook Store: libros que el superadministrador sube desde su celular (EPUB, PDF, CBZ de hasta 200 MB).
+    // Cambia TU_CORREO@gmail.com por el Gmail del superadministrador (en minúsculas), igual que en firestore.rules.
+    match /libros/{file} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if request.auth != null && request.auth.token.email.lower() == 'TU_CORREO@gmail.com'
+        && (request.resource == null || request.resource.size < 200 * 1024 * 1024);
+    }
     match /podcasts/{uid}/{file} {
       allow read: if request.auth != null;
       allow create, update: if request.auth != null && request.auth.uid == uid

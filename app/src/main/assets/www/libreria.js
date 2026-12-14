@@ -142,7 +142,7 @@
       { key: 'idi', label: 'Idioma', of: function (b) { return b.idioma; } }
     ], [['rec', 'Recientes', null], ['az', 'Título A–Z', function (a, b) { return String(a.nombre).localeCompare(String(b.nombre), 'es'); }], ['aut', 'Autor A–Z', function (a, b) { return String(a.autor || 'zz').localeCompare(String(b.autor || 'zz'), 'es'); }]]) : list;
     var missing = all.filter(function (b) { return !b.portada || /archive\.org\/services\/img/.test(b.portada) || !b.descripcion || (canEpub() && !b.ep && epubKind(b)); }).length;
-    return MV.topHtml('MiVibra eBook Store', (isAdmin() ? '<button class="btn f sm" data-act="lbFolder" style="margin:0 8px 0 0">Publicar carpeta</button><button class="btn ghost f sm" data-act="lbNew" style="margin:0 8px 0 0">Publicar libro</button><button class="btn ghost f sm" data-act="lbRelink" style="margin:0 8px 0 0">Cambiar enlace</button><button class="btn ghost f sm" data-act="lbFill" style="margin:0 12px 0 0">Completar portadas' + (missing ? ' (' + missing + ')' : '') + '</button>' : '') + '<span class="muted">Libros gratis para leer en MiVibra</span>') +
+    return MV.topHtml('MiVibra eBook Store', (isAdmin() ? '<button class="btn f sm" data-act="lbFolder" style="margin:0 8px 0 0">Publicar carpeta</button><button class="btn ghost f sm" data-act="lbLocal" style="margin:0 8px 0 0">Subir del celular</button><button class="btn ghost f sm" data-act="lbNew" style="margin:0 8px 0 0">Publicar libro</button><button class="btn ghost f sm" data-act="lbRelink" style="margin:0 8px 0 0">Cambiar enlace</button><button class="btn ghost f sm" data-act="lbFill" style="margin:0 12px 0 0">Completar portadas' + (missing ? ' (' + missing + ')' : '') + '</button>' : '') + '<span class="muted">Libros gratis para leer en MiVibra</span>') +
       (all.length ? '<div class="booksearch" style="margin-bottom:14px"><input class="in f" id="lbQ" placeholder="Buscar en la Librería: título, autor o tema…" value="' + esc(Q) + '" autocomplete="off" enterkeyhint="search"></div>' : '') +
       // Cuántos libros hay: solo lo ve el superadministrador
       (isAdmin() && all.length ? '<p class="muted" style="margin:0 0 12px"><b>' + all.length.toLocaleString('es') + (all.length === 1 ? ' libro' : ' libros') + '</b> en MiVibra eBook Store · solo tú ves este número</p>' : '') +
@@ -357,7 +357,7 @@
     if (fdBusy) return Promise.resolve('ocupado');
     var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }, msg = function (t) { var e = document.getElementById('lbfd-msg'); if (e && !fdBg) e.textContent = t; if (fdTask) fdTask.set(t); };
     var cat = v('lbfd-cat') || FDC.cat, cred = v('lbfd-cred') || FDC.cred; FDC = { cat: cat, cred: cred };
-    if (!/^https?:\/\//.test(url)) { msg('Pega el enlace de la carpeta (empieza por https://). Puedes poner varios, uno por línea.'); return Promise.resolve('sin enlace'); }
+    if (url !== 'local:' && !/^https?:\/\//.test(url)) { msg('Pega el enlace de la carpeta (empieza por https://). Puedes poner varios, uno por línea.'); return Promise.resolve('sin enlace'); }
     if (!MV.cloudBooks) { msg('Actualiza la app para usar esta opción.'); return Promise.resolve('actualiza la app'); }
     var msg0 = msg; msg = function (t) { msg0(FDN + t); };
     fdBusy = true; fdBg = FDR; var go = document.getElementById('lbfd-go'); if (go) go.disabled = true;
@@ -366,7 +366,7 @@
     var base = raw(), saveP = Promise.resolve();
     // lo nuevo se une siempre con lo que haya en la nube en ese momento (no con una copia vieja)
     function mergeNew(items) { var cur = raw(), have = {}; cur.forEach(function (b) { have[b.url + '|' + (b.entry || '')] = 1; }); return items.filter(function (b) { return !have[b.url + '|' + (b.entry || '')]; }).concat(cur); }
-    return MV.cloudBooks(url).then(function (files) {
+    return (url === 'local:' ? Promise.resolve(LOCAL_UP || []) : MV.cloudBooks(url)).then(function (files) {
       files = (files || []).filter(function (f) { return f.url; });
       if (!files.length) {
         var seen = MV.cloudSeen ? MV.cloudSeen() : [];
@@ -436,6 +436,70 @@
     }).catch(function (e) { fdBusy = false; if (go) go.disabled = false; var m = e.message || 'No se pudo leer la carpeta'; if (fdTask) { fdTask.done(fdBg ? 'Librería: ' + m : ''); fdTask = null; } msg(m); return m; });
   }
   var FDC = { cat: '', cred: '' };
+  // ---------- Subir libros que tienes en el celular (EPUB, PDF, CBZ): se guardan en tu Firebase Storage y se publican como los de una carpeta ----------
+  var LOCAL_UP = null, LOCAL_PICK = [], UPDONE = [];
+  var stP = null;
+  function storage() {
+    if (stP) return stP;
+    stP = MV.sync.load().then(function (f) {
+      if (f.storage) return f.storage();
+      return new Promise(function (res, rej) {
+        var sc = document.createElement('script'); sc.src = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js';
+        sc.onload = function () { try { res(f.storage()); } catch (e) { rej(e); } }; sc.onerror = function () { stP = null; rej(new Error('Sin conexión con Firebase')); };
+        document.head.appendChild(sc);
+      });
+    });
+    return stP;
+  }
+  function localForm() {
+    LOCAL_PICK = [];
+    MV.modal('<h2>Subir libros del celular</h2><p class="muted">Elige los archivos (EPUB, PDF o CBZ). Se suben a tu almacenamiento de Firebase y se publican en la Librería con su portada e información buscada sola. Sube solo libros que puedas compartir (por ejemplo, de dominio público).</p>' +
+      '<div class="btns" style="justify-content:flex-start"><button class="btn ghost f" data-act="lbLocalPick">Elegir archivos</button></div><p id="lbloc-n" class="muted" style="margin:6px 0 0">Ningún archivo elegido</p>' +
+      '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Categoría (opcional)</label><input class="in f" id="lbfd-cat" value="' + esc(FDC.cat || '') + '">' +
+      '<label class="muted" style="display:block;margin:10px 0 4px;font-size:13px">Créditos y licencia</label><input class="in f" id="lbfd-cred" value="Dominio público">' +
+      '<p id="lbfd-msg" class="muted" style="min-height:22px;margin:12px 0 0"></p>' +
+      '<div class="btns"><button class="btn f" data-act="lbLocalGo" id="lbfd-go">Subir y publicar</button><button class="btn ghost f" data-act="closeModal">Cancelar</button></div>');
+  }
+  function localPick() {
+    if (!MV.native) return MV.toast('Disponible en la app instalada');
+    MV.call('pickFiles', ['libros']).then(function (items) {
+      var ok = (items || []).filter(function (x) { return /\.(epub|pdf|cbz)$/i.test(x.name); });
+      LOCAL_PICK = LOCAL_PICK.concat(ok).filter(function (x, i, a) { return a.findIndex(function (y) { return y.path === x.path; }) === i; });
+      var el = document.getElementById('lbloc-n'); if (el) el.textContent = LOCAL_PICK.length + (LOCAL_PICK.length === 1 ? ' archivo elegido' : ' archivos elegidos') + (ok.length < (items || []).length ? ' (se omitieron los que no son EPUB, PDF o CBZ)' : '');
+    }).catch(function (e) { if (e.message !== 'cancel') MV.toast(e.message, 5000); });
+  }
+  function localGo() {
+    if (fdBusy) return;
+    if (!LOCAL_PICK.length && !UPDONE.length) { var m0 = document.getElementById('lbfd-msg'); if (m0) m0.textContent = 'Primero elige los archivos.'; return; }
+    var files = LOCAL_PICK.slice(), up = UPDONE, k = 0, go = document.getElementById('lbfd-go'); if (go) go.disabled = true;
+    var msg = function (t) { var e = document.getElementById('lbfd-msg'); if (e) e.textContent = t; };
+    var uid = MV.acct && MV.acct.user && MV.acct.user() ? MV.acct.user().uid : 'admin';
+    storage().then(function (st) {
+      return (function next() {
+        var f = files[k++]; if (!f) return;
+        var ct = /\.pdf$/i.test(f.name) ? 'application/pdf' : /\.cbz$/i.test(f.name) ? 'application/vnd.comicbook+zip' : 'application/epub+zip';
+        var path = 'libros/' + Date.now().toString(36) + '-' + String(f.name).replace(/[^\w.\- ]+/g, '_').slice(-90);
+        msg('Subiendo ' + k + ' de ' + files.length + ': ' + f.name + '…');
+        return fetch(MV.mediaUrl(f.path, String(f.ext || 'epub'))).then(function (r) { if (!r.ok) throw new Error('No se pudo leer ' + f.name); return r.blob(); }).then(function (blob) {
+          return new Promise(function (res, rej) {
+            var ref = st.ref(path), task = ref.put(blob, { contentType: ct, customMetadata: { by: uid } });
+            task.on('state_changed', function (sn) { if (sn.totalBytes) msg('Subiendo ' + k + ' de ' + files.length + ': ' + f.name + ' · ' + Math.round(sn.bytesTransferred * 100 / sn.totalBytes) + '%'); },
+              function (e) { rej(new Error(/unauthorized|permission/i.test(e.code || e.message || '') ? 'Firebase no dejó subir: publica las reglas de Storage (storage.rules del repositorio, con tu correo)' : (e.message || 'No se pudo subir'))); },
+              function () { ref.getDownloadURL().then(function (u) { up.push({ url: u, title: f.name }); res(); }, rej); });
+          });
+        }).then(next);
+      })();
+    }).then(function () {
+      LOCAL_UP = up.slice(); LOCAL_PICK = []; UPDONE = [];
+      if (go) go.disabled = false;
+      return folderGo1('local:', true).then(function () { LOCAL_UP = null; });
+    }).catch(function (e) {
+      if (go) go.disabled = false;
+      // Lo que ya subió no se pierde: al volver a tocar el botón sigue con lo que falta
+      LOCAL_PICK = files.slice(Math.max(0, k - 1));
+      msg(((e && e.message) || 'Se cortó la subida') + (up.length ? ' · ' + up.length + ' ya subidos: toca «Subir y publicar» para seguir.' : ''));
+    });
+  }
   function pushQuiet(list) {
     if (!MV.acct || !MV.acct.push) return Promise.resolve();
     return MV.acct.push({ librosExtra: list }).then(function () { if (MV.acct.pushError) return; if (MV.acct.config) MV.acct.config.librosExtra = list; MV.save('librosExtra', list); });
@@ -444,6 +508,9 @@
   MV.ACT.lbRelink = function () { MV.relink({ raw: raw, urlOf: function (b) { return b.url; }, entryOf: function (b) { return b.entry; }, setUrl: function (b, u) { return Object.assign({}, b, { url: u }); }, push: pushQuiet, list: function (u) { return MV.cloudBooks(u); } }); };
   Object.assign(MV.ACT, {
     lbFolder: function () { fdKind = 'libro'; folderForm(); },
+    lbLocal: function () { fdKind = 'libro'; localForm(); },
+    lbLocalPick: function () { localPick(); },
+    lbLocalGo: function () { localGo(); },
     lbFdKind: function (k, el) { fdKind = k; var p = el && el.parentNode; if (p) [].forEach.call(p.children, function (c) { c.classList.toggle('on', c === el); }); },
     lbFdGo: function () { folderGo(); },
     lbFdBg: function () { fdBg = true; MV.closeModal(true); MV.toast('Sigo publicando en segundo plano: puedes seguir usando la app', 3500); },
