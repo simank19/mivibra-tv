@@ -35,6 +35,23 @@ object NeuralTts {
     @Volatile private var track: AudioTrack? = null
     @Volatile private var pending: ((Boolean, String?) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
+    // Un solo hilo genera la voz (el motor no es para varios a la vez); el párrafo siguiente se prepara mientras suena el actual
+    private val gen = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val ahead = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, java.util.concurrent.Future<com.k2fsa.sherpa.onnx.GeneratedAudio>>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, java.util.concurrent.Future<com.k2fsa.sherpa.onnx.GeneratedAudio>>?) = size > 4
+    })
+    private fun voiceOf(name: String): V { val label = name.removePrefix(PREFIX).substringBefore(" · se descarga"); return VOICES.firstOrNull { it.label == label } ?: VOICES[0] }
+    private fun keyOf(v: V, text: String, rate: Double) = v.label + "|" + rate + "|" + text
+    private fun job(ctx: Context, v: V, text: String, rate: Double) = gen.submit(java.util.concurrent.Callable {
+        download(ctx, v); engine(ctx, v).generate(text = text, sid = v.sid, speed = rate.toFloat().coerceIn(0.5f, 2f))
+    })
+    /** Preparar ya el siguiente párrafo (sin sonar) */
+    fun prefetch(ctx: Context, text: String, rate: Double, name: String) {
+        if (text.isBlank()) return
+        val v = voiceOf(name); if (!ready(ctx, v)) return
+        val k = keyOf(v, text, rate); if (ahead.containsKey(k)) return
+        ahead[k] = job(ctx, v, text, rate)
+    }
 
     private fun root(ctx: Context) = File(ctx.filesDir, "voces")
     private fun ready(ctx: Context, v: V) = File(File(root(ctx), v.pack), ".ok").exists()
@@ -96,17 +113,14 @@ object NeuralTts {
     }
 
     fun speak(ctx: Context, id: String, text: String, rate: Double, name: String, done: (Boolean, String?) -> Unit) {
-        val label = name.removePrefix(PREFIX).substringBefore(" · se descarga")
-        val v = VOICES.firstOrNull { it.label == label } ?: VOICES[0]
+        val v = voiceOf(name)
         stop()
         val my = ++token
         pending = done
         try {
-            download(ctx, v)
-            if (my != token) return
-            val eng = engine(ctx, v)
-            if (my != token) return
-            val a = eng.generate(text = text, sid = v.sid, speed = rate.toFloat().coerceIn(0.5f, 2f))
+            val k = keyOf(v, text, rate)
+            val f = ahead.remove(k) ?: job(ctx, v, text, rate)
+            val a = f.get()
             if (my != token) return
             val s = a.samples
             if (s.isEmpty()) { finish(my, true, null); return }
@@ -126,7 +140,8 @@ object NeuralTts {
             if (track === tr) track = null
             finish(my, true, null)
         } catch (e: Throwable) {
-            finish(my, false, e.message ?: "No se pudo leer con esta voz")
+            val c = if (e is java.util.concurrent.ExecutionException) e.cause ?: e else e
+            finish(my, false, c.message ?: "No se pudo leer con esta voz")
         }
     }
 

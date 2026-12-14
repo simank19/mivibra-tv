@@ -34,7 +34,36 @@ object Tts {
         return t
     }
 
-    fun speak(ctx: Context, id: String, text: String, lang: String, rate: Double, voice: String, done: (Boolean, String?) -> Unit) {
+    /** Los nombres en chino se leen en pinyin (Zhou Mingrui) en vez de deletrearse; japonés y coreano se saltan */
+    fun clean(t: String): String {
+        if (!t.any { it.code >= 0x2E80 }) return t
+        val sb = StringBuilder(); var prevHan = false
+        val fmt = net.sourceforge.pinyin4j.format.HanyuPinyinOutputFormat().apply {
+            toneType = net.sourceforge.pinyin4j.format.HanyuPinyinToneType.WITHOUT_TONE
+            vCharType = net.sourceforge.pinyin4j.format.HanyuPinyinVCharType.WITH_V
+            caseType = net.sourceforge.pinyin4j.format.HanyuPinyinCaseType.LOWERCASE
+        }
+        for (ch in t) {
+            val c = ch.code
+            val py = if (c in 0x4E00..0x9FFF || c in 0x3400..0x4DBF) try { net.sourceforge.pinyin4j.PinyinHelper.toHanyuPinyinStringArray(ch, fmt)?.firstOrNull() } catch (_: Exception) { null } else null
+            if (py != null) { if (!prevHan && sb.isNotEmpty() && !sb.last().isWhitespace()) sb.append(' '); sb.append(if (!prevHan) py.replaceFirstChar { it.uppercase() } else py); prevHan = true; continue }
+            if (prevHan && !ch.isWhitespace()) sb.append(' ')
+            prevHan = false
+            when {
+                c in 0x3000..0x303F || c in 0xFF00..0xFF0F || c in 0xFF1A..0xFF20 -> sb.append(when (ch) { '。', '！', '？' -> ". "; '，', '、', '；', '：' -> ", "; else -> " " })
+                c in 0x3040..0x30FF || c in 0xAC00..0xD7AF || c in 0x1100..0x11FF -> {}
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString().replace(Regex("\\s+"), " ").trim()
+    }
+    fun prefetch(ctx: Context, text: String, rate: Double, voice: String) {
+        val t = clean(text)
+        if (voice.startsWith(NeuralTts.PREFIX)) NeuralTts.prefetch(ctx, t, rate, voice)
+        else if (voice.startsWith(GoogleTts.PREFIX)) GoogleTts.prefetch(ctx, t, rate, voice)
+    }
+    fun speak(ctx: Context, id: String, text0: String, lang: String, rate: Double, voice: String, done: (Boolean, String?) -> Unit) {
+        val text = clean(text0)
         // Voces naturales (sin internet) y de Google (en línea)
         if (voice.startsWith(NeuralTts.PREFIX)) { try { tts?.stop() } catch (_: Exception) {}; GoogleTts.stop(); Thread { NeuralTts.speak(ctx, id, text, rate, voice, done) }.start(); return }
         if (voice.startsWith(GoogleTts.PREFIX)) { try { tts?.stop() } catch (_: Exception) {}; NeuralTts.stop(); Thread { GoogleTts.speak(ctx, id, text, rate, voice, done) }.start(); return }

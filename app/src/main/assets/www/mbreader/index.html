@@ -1654,6 +1654,15 @@ function ttsSpeakCurrent() {
     tts.ci++; setTimeout(ttsSpeakCurrent, 150);
   };
   setTimeout(() => { if (my === tts.token && tts.playing) synth.speak(u); }, 60);
+  // Mientras suena este trozo, la app ya prepara el siguiente (con las voces naturales y las de Google no hay pausa larga)
+  try {
+    const PA = window.parent && window.parent.Android, vn = (voice && voice.name) || '';
+    if (PA && PA.ttsPrefetch && /^(MiVibra natural|Google en línea)/.test(vn)) {
+      let nx = tts.chunks[tts.ci + 1];
+      if (nx == null) { const np = tts.paras[tts.idx + 1]; nx = np ? splitChunks(np.textContent)[0] : ''; }
+      if (nx) PA.ttsPrefetch(String(nx), +tts.rate || 1, vn);
+    }
+  } catch {}
 }
 async function ttsNextSection(my) {
   if (tts.sleep === -1) { tts.sleep = 0; ttsPause(); toast('Fin del capítulo: lectura en pausa'); return; }

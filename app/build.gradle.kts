@@ -134,6 +134,8 @@ dependencies {
     implementation("com.github.junrar:junrar:7.5.5")
     // RAR 5 (junrar solo lee RAR 4): libarchive para Android
     implementation("me.zhanghai.android.libarchive:library:1.1.6")
+    // Nombres en chino → pinyin para que la voz del lector no los deletree
+    implementation("com.belerweb:pinyin4j:2.5.1")
     // Voces naturales sin internet para el lector (solo celular): sherpa-onnx (Piper y Kokoro). El .aar lo baja el CI.
     "movilImplementation"(files("libs/sherpa-onnx.aar"))
 }

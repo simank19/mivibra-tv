@@ -8,4 +8,5 @@ object NeuralTts {
     fun names(ctx: Context): List<String> = emptyList()
     fun speak(ctx: Context, id: String, text: String, rate: Double, name: String, done: (Boolean, String?) -> Unit) { done(false, "Las voces naturales solo están en la app del celular") }
     fun stop() {}
+    fun prefetch(ctx: Context, text: String, rate: Double, name: String) {}
 }

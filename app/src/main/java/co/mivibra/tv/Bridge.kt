@@ -811,6 +811,8 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface
     fun ttsSetKey(k: String?) { GoogleTts.key = (k ?: "").trim() }
     @JavascriptInterface
+    fun ttsPrefetch(text: String?, rate: Double, voice: String?) { val t = text ?: return; val v = voice ?: return; io.execute { try { Tts.prefetch(a, t, rate, v) } catch (_: Throwable) {} } }
+    @JavascriptInterface
     fun ttsVoices(id: String) {
         io.execute { try { reply(id, true, Tts.voices(a)) } catch (e: Throwable) { reply(id, false, e.message ?: "Sin voz") } }
     }
