@@ -166,7 +166,9 @@ class NatDb private constructor(private val appCtx: Context) : SQLiteOpenHelper(
             val ls = org.json.JSONArray(appCtx.getSharedPreferences("nat", 0).getString("lists", "[]"))
             for (i in 0 until ls.length()) { val l = ls.optJSONObject(i) ?: continue
                 if (!Rules.adult(l.optString("name") + " " + l.optString("url"))) continue
-                n += writableDatabase.compileStatement("UPDATE items SET adult=1, kids=0 WHERE list=? AND adult=0").apply { bindString(1, l.optString("id")) }.executeUpdateDelete() }
+                // Mismo código de lista que usa el cargador (id, o la dirección si no tiene id)
+                val k = l.optString("id").ifBlank { l.optString("url").ifBlank { l.optString("host") + l.optString("user") } }
+                n += writableDatabase.compileStatement("UPDATE items SET adult=1, kids=0 WHERE (list=? OR list=?) AND adult=0").apply { bindString(1, k); bindString(2, "$k~st") }.executeUpdateDelete() }
         } catch (_: Exception) {}
         return n
     }

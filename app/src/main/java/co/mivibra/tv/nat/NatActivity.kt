@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.border
+import androidx.compose.ui.composed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.clip
 import java.text.SimpleDateFormat
@@ -860,12 +861,14 @@ private fun AdultCreateDialog(onDone: () -> Unit, onCancel: () -> Unit) {
     val ctx = LocalContext.current
     var user by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }; var pin by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); try { fr.requestFocus() } catch (_: Exception) {} }
     BackHandler { onCancel() }
     Box(Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
         Column(Modifier.background(Color(0xFF1A1C21), RoundedCornerShape(18.dp)).padding(30.dp).width(520.dp)) {
             Text("Contenido +18", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text("Crea el usuario adulto. Con el PIN de 4 dígitos abres +18; los perfiles infantiles nunca lo ven.", color = Color(0xFFB8BCC4), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
-            TxtField(user, { user = it; err = "" }, "Usuario", false)
+            TxtField(user, { user = it; err = "" }, "Usuario", false, Modifier.focusRequester(fr))
             TxtField(pass, { pass = it; err = "" }, "Contraseña (mínimo 8)", true)
             NumField(pin, { pin = it.take(4); err = "" }, "PIN rápido (4 dígitos)")
             if (err.isNotBlank()) Text(err, color = Color(0xFFFF6B6B), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
@@ -2663,18 +2666,34 @@ private fun SetRow(r: JSONObject, pid: String) {
     }
 }
 
+/** Campos de texto con control remoto: ↑ ↓ pasan al campo de arriba/abajo, OK abre el teclado y se marca el que tiene el foco */
+private fun Modifier.tvField(): Modifier = composed {
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    var foc by remember { mutableStateOf(false) }
+    this.onFocusChanged { foc = it.isFocused }
+        .onPreviewKeyEvent { e ->
+            val k = e.nativeKeyEvent
+            when {
+                k.action == android.view.KeyEvent.ACTION_DOWN && k.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { kb?.hide(); fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
+                k.action == android.view.KeyEvent.ACTION_DOWN && k.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP -> { kb?.hide(); fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Up) }
+                k.action == android.view.KeyEvent.ACTION_UP && (k.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k.keyCode == android.view.KeyEvent.KEYCODE_ENTER) -> { kb?.show(); true }
+                else -> false
+            } }
+        .border(2.dp, if (foc) ACCENT else Color.Transparent, RoundedCornerShape(12.dp))
+}
 @Composable
-private fun TxtField(v: String, on: (String) -> Unit, hint: String, secret: Boolean) = BasicTextField(v, on, singleLine = true, cursorBrush = SolidColor(ACCENT),
+private fun TxtField(v: String, on: (String) -> Unit, hint: String, secret: Boolean, mod: Modifier = Modifier) = BasicTextField(v, on, singleLine = true, cursorBrush = SolidColor(ACCENT),
     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
     visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-    modifier = Modifier.padding(vertical = 4.dp).widthIn(min = 280.dp, max = 520.dp).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+    modifier = mod.padding(vertical = 4.dp).tvField().widthIn(min = 280.dp, max = 520.dp).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
     decorationBox = { inner -> if (v.isEmpty()) Text(hint, color = Color(0xFF8A8F98), fontSize = 16.sp); inner() })
 @Composable
 private fun NumField(v: String, on: (String) -> Unit, hint: String) = BasicTextField(v, { x -> on(x.filter { it.isDigit() }.take(8)) }, singleLine = true, cursorBrush = SolidColor(ACCENT),
     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp, letterSpacing = 6.sp),
     keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-    modifier = Modifier.padding(vertical = 4.dp).width(260.dp).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
+    modifier = Modifier.padding(vertical = 4.dp).tvField().width(260.dp).background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(12.dp),
     decorationBox = { inner -> if (v.isEmpty()) Text(hint, color = Color(0xFF8A8F98), fontSize = 15.sp, letterSpacing = 0.sp); inner() })
 
 /** Categorías de tus listas que ven los perfiles infantiles */
