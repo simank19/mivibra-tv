@@ -176,7 +176,7 @@
   function payload() {
     // "allowed" y "open" no van aquí: solo se escriben al cambiarlos (así un envío automático nunca los revierte)
     var cc = acct.config || {};
-    return { lists: publishing || !cc.lists ? sharedLists() : cc.lists, listsDel: publishing || !cc.lists ? (MV.listTombs ? MV.listTombs() : {}) : (cc.listsDel || {}), tmdbKey: P.tmdbKey || '', ytKey: P.ytKey || '', sgdbKey: P.sgdbKey || '', saKey: P.saKey || '', saCountry: P.saCountry || '', subKey: P.subKey || '', streamKeys: P.streamKeys || {}, navOrder: P.navOrder || [], navHidden: P.navHidden || [], kidsGroups: P.kidsGroups || [] };
+    return { lists: publishing || !cc.lists ? sharedLists() : cc.lists, listsDel: publishing || !cc.lists ? (MV.listTombs ? MV.listTombs() : {}) : (cc.listsDel || {}), tmdbKey: P.tmdbKey || '', ytKey: P.ytKey || '', sgdbKey: P.sgdbKey || '', ttsKey: P.ttsKey || '', saKey: P.saKey || '', saCountry: P.saCountry || '', subKey: P.subKey || '', streamKeys: P.streamKeys || {}, navOrder: P.navOrder || [], navHidden: P.navHidden || [], kidsGroups: P.kidsGroups || [] };
   }
 
   /** Guarda en la nube los cambios del superadministrador. */
@@ -307,6 +307,8 @@
       if (keyChanged) { P.tmdbKey = cfg.tmdbKey || ''; MV.save('prefs', P); }
       if ((cfg.ytKey || '') !== (P.ytKey || '')) { P.ytKey = cfg.ytKey || ''; MV.save('prefs', P); }
       if ((cfg.sgdbKey || '') !== (P.sgdbKey || '')) { P.sgdbKey = cfg.sgdbKey || ''; MV.save('prefs', P); }
+      if ((cfg.ttsKey || '') !== (P.ttsKey || '')) { P.ttsKey = cfg.ttsKey || ''; MV.save('prefs', P); }
+      if (window.Android && window.Android.ttsSetKey) try { window.Android.ttsSetKey(P.ttsKey || ''); } catch (e) {}
       if ((cfg.saKey || '') !== (P.saKey || '') || (cfg.saCountry || '') !== (P.saCountry || '')) { P.saKey = cfg.saKey || ''; P.saCountry = cfg.saCountry || ''; MV.save('prefs', P); }
       if ((cfg.subKey || '') !== (P.subKey || '')) { P.subKey = cfg.subKey || ''; MV.save('prefs', P); }
       if (JSON.stringify(cfg.streamKeys || {}) !== JSON.stringify(P.streamKeys || {})) { P.streamKeys = cfg.streamKeys || {}; MV.save('prefs', P); MV.streamReset && MV.streamReset(); }

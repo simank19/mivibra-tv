@@ -809,6 +809,8 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface
     fun ttsStop() { Tts.stop() }
     @JavascriptInterface
+    fun ttsSetKey(k: String?) { GoogleTts.key = (k ?: "").trim() }
+    @JavascriptInterface
     fun ttsVoices(id: String) {
         io.execute { try { reply(id, true, Tts.voices(a)) } catch (e: Throwable) { reply(id, false, e.message ?: "Sin voz") } }
     }

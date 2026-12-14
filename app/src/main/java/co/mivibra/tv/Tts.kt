@@ -35,6 +35,10 @@ object Tts {
     }
 
     fun speak(ctx: Context, id: String, text: String, lang: String, rate: Double, voice: String, done: (Boolean, String?) -> Unit) {
+        // Voces naturales (sin internet) y de Google (en línea)
+        if (voice.startsWith(NeuralTts.PREFIX)) { try { tts?.stop() } catch (_: Exception) {}; GoogleTts.stop(); Thread { NeuralTts.speak(ctx, id, text, rate, voice, done) }.start(); return }
+        if (voice.startsWith(GoogleTts.PREFIX)) { try { tts?.stop() } catch (_: Exception) {}; NeuralTts.stop(); Thread { GoogleTts.speak(ctx, id, text, rate, voice, done) }.start(); return }
+        NeuralTts.stop(); GoogleTts.stop()
         val t = ensure(ctx)
         val v = if (voice.isNotBlank()) t.voices?.firstOrNull { it.name == voice } else null
         if (v != null) t.voice = v else t.language = Locale.forLanguageTag(lang.ifBlank { "es-ES" })
@@ -45,10 +49,14 @@ object Tts {
         if (r != TextToSpeech.SUCCESS) { waiting.remove(id); done(false, "No se pudo leer en voz alta") }
     }
 
-    fun stop() { try { waiting.clear(); tts?.stop() } catch (e: Exception) {} }
+    fun stop() { try { waiting.clear(); tts?.stop() } catch (e: Exception) {}; NeuralTts.stop(); GoogleTts.stop() }
 
     fun voices(ctx: Context): JSONArray {
-        val t = ensure(ctx); val out = JSONArray()
+        val out = JSONArray()
+        // Primero las naturales y las de Google (se eligen en el lector › Voz)
+        NeuralTts.names(ctx).forEach { out.put(JSONObject().put("name", it).put("lang", "es-419").put("local", true)) }
+        if (GoogleTts.key.isNotBlank()) GoogleTts.names().forEach { out.put(JSONObject().put("name", it).put("lang", "es-US").put("local", false)) }
+        val t = try { ensure(ctx) } catch (e: Exception) { if (out.length() > 0) return out else throw e }
         (t.voices ?: emptySet()).filter { !it.features.contains("notInstalled") }.sortedBy { it.locale.toLanguageTag() }.forEach {
             out.put(JSONObject().put("name", it.name).put("lang", it.locale.toLanguageTag()).put("local", !it.isNetworkConnectionRequired))
         }

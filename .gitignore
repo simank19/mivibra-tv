@@ -10,3 +10,4 @@ captures/
 .cxx/
 build-tv-vendor/
 roku/out/
+app/libs/*.aar
