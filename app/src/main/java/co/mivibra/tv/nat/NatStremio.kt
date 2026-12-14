@@ -22,7 +22,9 @@ object NatStremio {
     /** Catálogos → filas (hasta ~500 títulos por catálogo, 8000 en total) */
     fun load(db: NatDb, list: String, url: String, progress: (String) -> Unit, lname: String) {
         val b = base(url); val man = manifest(url)
-        val adultAddon = isAdult(man, lname)
+        // Addon +18: lo dice el addon, su nombre, o la mayoría de sus catálogos son +18
+        val catNames = man.optJSONArray("catalogs")?.let { a -> (0 until a.length()).map { a.optJSONObject(it)?.let { c -> c.optString("name") + " " + c.optString("id") }.orEmpty() } }.orEmpty()
+        val adultAddon = isAdult(man, lname) || (catNames.isNotEmpty() && catNames.count { Rules.adult(it) } * 2 >= catNames.size)
         val cats = man.optJSONArray("catalogs") ?: JSONArray()
         val tmp = "$list~st"; db.keepTmp(list, tmp); val mark = db.epMark()
         val w = db.writer(); var ord = 0; var total = 0
@@ -59,7 +61,9 @@ object NatStremio {
                         val title = if (year.isNotBlank() && !name.contains(year)) "$name ($year)" else name
                         val mt = m.optString("type").ifBlank { type }
                         val extra = JSONObject().put("st", "$mt:$id").put("b", b).toString()
-                        w.item("$list:st:$mt:$id", kind, title, grp, m.optString("poster").ifBlank { m.optString("background") }, "stremio:$mt:$id", tmp, ord++, extra)
+                        // Título o géneros +18 dentro de un catálogo normal: va a la sección +18, no a las filas de todos
+                        val adultMeta = !Rules.adult(grp) && (Rules.adultName(name) || Rules.adult(strs(m.optJSONArray("genres")).joinToString(" ")))
+                        w.item("$list:st:$mt:$id", kind, title, if (adultMeta) "+18 · $grp" else grp, m.optString("poster").ifBlank { m.optString("background") }, "stremio:$mt:$id", tmp, ord++, extra)
                         got++; total++
                     }
                     skip += metas.length()
@@ -106,7 +110,7 @@ object NatStremio {
                         val metas = try { json(b + "/catalog/" + Uri.encode(type) + "/" + Uri.encode(c.optString("id")) + "/search=" + Uri.encode(q) + ".json", 12000).optJSONArray("metas") } catch (_: Exception) { null } ?: JSONArray()
                         (0 until minOf(40, metas.length())).mapNotNull { metas.optJSONObject(it) }.mapNotNull { m ->
                             val id = m.optString("id"); val name = m.optString("name"); if (id.isBlank() || name.isBlank()) return@mapNotNull null
-                            if (Rules.adult(name) || Rules.adult(strs(m.optJSONArray("genres")).joinToString(" "))) return@mapNotNull null
+                            if (Rules.adult(name) || Rules.adultName(name) || Rules.adult(strs(m.optJSONArray("genres")).joinToString(" "))) return@mapNotNull null
                             val year = Regex("(19|20)\\d{2}").find(m.optString("releaseInfo").ifBlank { m.optString("year") })?.value.orEmpty()
                             val mt = m.optString("type").ifBlank { type }
                             NatDb.Item("$lid:st:$mt:$id", kind, if (year.isNotBlank() && !name.contains(year)) "$name ($year)" else name, c.optString("name"),

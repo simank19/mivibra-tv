@@ -187,7 +187,7 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
             val g = Cls.group(grp)
             item.bindString(1, id); item.bindLong(2, kind.toLong()); item.bindString(3, name); item.bindString(4, norm(name)); item.bindString(5, g)
             item.bindString(6, logo); item.bindString(7, url); item.bindString(8, list); item.bindLong(9, ord.toLong()); item.bindString(10, extra)
-            item.bindString(11, tvg.lowercase()); item.bindLong(12, if (Rules.kids(kind, grp, name)) 1 else 0); item.bindLong(13, if (Rules.adult(grp)) 1 else 0)
+            item.bindString(11, tvg.lowercase()); item.bindLong(12, if (Rules.kids(kind, grp, name)) 1 else 0); item.bindLong(13, if (Rules.adult(grp) || Rules.adultName(name)) 1 else 0)
             item.bindString(14, if (kind == LIVE) id else Cls.dk(name)); item.bindLong(15, Cls.tags(kind, grp, name).toLong()); item.bindString(16, Cls.plat(grp, name))
             item.executeInsert(); tick()
         }
@@ -263,11 +263,15 @@ class NatDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "nativo.db
                 db.execSQL("UPDATE items SET tags=((tags | 6) - 6) | ? WHERE grp=? AND kind IN (1,2)", arrayOf<Any>(t, g)) }; db.setTransactionSuccessful() } finally { db.endTransaction() }
             setMeta("tagv", "2")
         }
-        if (meta("adultv") != "2") {
+        if (meta("adultv") != "3") {
             val gs = db.rawQuery("SELECT DISTINCT grp FROM items", null).use { c -> val l = ArrayList<String>(); while (c.moveToNext()) l.add(c.getString(0) ?: ""); l }
+            // Además de la categoría, títulos claramente +18 que venían en categorías normales
+            val ids = db.rawQuery("SELECT rowid, name FROM items", null).use { c -> val l = ArrayList<Long>(); while (c.moveToNext()) if (Rules.adultName(c.getString(1) ?: "")) l.add(c.getLong(0)); l }
             db.beginTransaction()
-            try { gs.forEach { g -> db.execSQL("UPDATE items SET adult=? WHERE grp=?", arrayOf<Any>(if (Rules.adult(g)) 1 else 0, g)) }; db.setTransactionSuccessful() } finally { db.endTransaction() }
-            setMeta("adultv", "2"); extra = 1
+            try { gs.forEach { g -> db.execSQL("UPDATE items SET adult=? WHERE grp=?", arrayOf<Any>(if (Rules.adult(g)) 1 else 0, g)) }
+                ids.forEach { db.execSQL("UPDATE items SET adult=1, kids=0 WHERE rowid=?", arrayOf<Any>(it)) }
+                db.setTransactionSuccessful() } finally { db.endTransaction() }
+            setMeta("adultv", "3"); extra = 1
         }
         val y = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val ver = "2|$y"
@@ -346,9 +350,12 @@ object Rules {
     private val KIDS = Regex("(?i)(\\bkids?\\b|infantil(es)?|\\bniñ[oa]s\\b|niñez|\\bchildren|cartoons?|caricaturas|dibujos|animad[ao]s|animaci[oó]n|\\banimation|\\bfamiliar(es)?\\b|\\bfamily\\b|disney ?(junior|jr|channel)|nick ?jr|nickelodeon|discovery ?kids|baby ?tv|boomerang|tooncast|pbs ?kids|zoomoo)")
     private val KIDS_NAME = Regex("(?i)(disney ?(junior|jr)|cartoon ?network|cartoonito|nick ?jr|nickelodeon|discovery ?kids|baby ?tv|babyfirst|boomerang|tooncast|pbs ?kids|zoomoo|duck ?tv|baby ?shark|peppa|paw patrol|patrulla canina|bluey|cocomelon|plim ?plim|mundo bita|pocoyo|barney|pinkfong|super ?wings|masha)")
     private val NOT_KIDS = Regex("(?i)(terror|horror|miedo|thriller|suspenso|crimen|crime|asesin|narco|mafia|guerra|\\bwar\\b|er[oó]tic|adult|\\+18|18\\+|xxx|gore|zombi|violen|polic[ií]ac|noticias|news|\\barmas?\\b|guns?\\b|docu|documental)")
-    private val ADULT = Regex("(?i)(xxx|\\+ ?18|18 ?\\+|\\badult|porn|er[oó]tic|hentai|playboy|sexy|sensual|para mayores|solo mayores|\\bx-?rated|brazzers|onlyfans)")
+    private val ADULT = Regex("(?i)(xxx|\\+ ?18|18 ?\\+|\\badult|porn|er[oó]tic|hentai|playboy|sexy|sensual|para mayores|solo mayores|\\bx-?rated|brazzers|onlyfans|nsfw|\\bsexo?\\b|\\bmilf|hardcore|bdsm|fetish|venus|sextreme|hustler|penthouse|dorcel|redlight|private ?(tv|spice)|xvideos|xhamster|spankbang|redtube|youporn|eporner|chaturbate|stripchat|bongacams|camsoda|\\bcam4\\b|\\bjav\\b)")
+    /** Títulos claramente para adultos (más estricto que la categoría: «Sex Education» no cuenta) */
+    private val ADULT_NAME = Regex("(?i)(xxx|porn|hentai|brazzers|onlyfans|nsfw|\\bmilf\\b|xvideos|xhamster|spankbang|redtube|youporn|eporner|chaturbate|stripchat|bongacams|camsoda|\\bx-?rated|playboy tv|venus tv|sextreme|private spice|hustler tv|penthouse tv|dorcel tv|redlight)")
     @Volatile var kidsGroups: Set<String> = emptySet()
     fun adult(grp: String) = ADULT.containsMatchIn(grp)
+    fun adultName(name: String) = ADULT_NAME.containsMatchIn(name)
     fun kids(kind: Int, grp: String, name: String): Boolean {
         if (adult(grp)) return false
         if (grp in kidsGroups) return true

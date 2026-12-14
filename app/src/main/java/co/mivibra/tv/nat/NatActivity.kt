@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.clip
 import java.text.SimpleDateFormat
 import androidx.compose.ui.graphics.Brush
@@ -209,7 +211,8 @@ private fun NatApp(onClose: () -> Unit) {
                         n.key == "music" || n.key == "podcast" || n.key == "games" || n.key == "settings" -> coll = n.key
                         n.key == "adult" -> when {
                             me.kids -> {}
-                            Profiles.adultPin(ctx).isBlank() -> openWeb(ctx, "nav|settings", me.id)   // primero hay que crear el usuario +18 y su PIN
+                            // Primero hay que crear el usuario +18 y su PIN: en los Ajustes de esta versión (no en la anterior)
+                            Profiles.adultPin(ctx).isBlank() -> { coll = "settings"; android.widget.Toast.makeText(ctx, "Crea el usuario +18 y su PIN en la parte «+18» de Ajustes", android.widget.Toast.LENGTH_LONG).show() }
                             adult -> coll = "adult"
                             else -> { afterAdult = "adult"; askAdult = true }
                         }
@@ -467,11 +470,25 @@ private fun SearchScreen(onOpen: (NatDb.Item) -> Unit) {
         if (q.trim().length >= 3) { kotlinx.coroutines.delay(700); val have = res.map { NatTmdb.clean(it.name).first.lowercase() }.toSet()
             add = withContext(Dispatchers.IO) { try { NatStremio.search(ctx, q.trim()) } catch (_: Exception) { emptyList() } }.filter { NatTmdb.clean(it.name).first.lowercase() !in have } }
     }
+    // Con el control remoto: el cuadro recibe el foco al entrar y OK abre el teclado (antes no se podía escribir)
+    val fr = remember { FocusRequester() }
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    var foc by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(150); try { fr.requestFocus(); if (q.isEmpty()) kb?.show() } catch (_: Exception) {} }
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 10.dp)) {
         BasicTextField(q, { q = it }, singleLine = true, cursorBrush = SolidColor(ACCENT),
             textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 22.sp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(16.dp),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { kb?.hide(); fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }),
+            modifier = Modifier.fillMaxWidth().focusRequester(fr).onFocusChanged { foc = it.isFocused }
+                .onPreviewKeyEvent { e ->
+                    val k = e.nativeKeyEvent
+                    if (k.action == android.view.KeyEvent.ACTION_UP && (k.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k.keyCode == android.view.KeyEvent.KEYCODE_ENTER || k.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)) { kb?.show(); true }
+                    else if (k.action == android.view.KeyEvent.ACTION_DOWN && k.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) { kb?.hide(); fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
+                    else false }
+                .border(2.dp, if (foc) ACCENT else Color.Transparent, RoundedCornerShape(12.dp))
+                .background(Color(0xFF1A1C21), RoundedCornerShape(12.dp)).padding(16.dp),
             decorationBox = { inner -> if (q.isEmpty()) Text("Busca películas, series o canales…", color = Color(0xFF8A8F98), fontSize = 22.sp); inner() })
         Spacer(Modifier.height(14.dp))
         LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
