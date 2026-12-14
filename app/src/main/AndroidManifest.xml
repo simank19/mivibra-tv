@@ -28,6 +28,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -229,5 +230,6 @@
         <service android:name=".TgService" android:process=":tg" android:exported="false" />
         <!-- Publicar carpetas en la Tienda/Librería/Música sigue aunque salgas de la app -->
         <service android:name=".BgService" android:foregroundServiceType="dataSync" android:exported="false" />
+        <service android:name=".MediaKeepService" android:foregroundServiceType="mediaPlayback" android:exported="false" />
     </application>
 </manifest>

@@ -1594,7 +1594,18 @@ async function ttsEnsureVisible(el) {
     if (cmp.compare(cfi, loc.end.cfi) > 0 || cmp.compare(cfi, loc.start.cfi) < 0) { tts.autoTurn = true; ribbonOut(); await rendition.display(cfi); tts.autoTurn = false; }
   } catch {}
 }
+// Lectura en voz alta con la app en segundo plano: Android la mantiene viva y muestra Pausar / Detener en la notificación
+function ttsKeep() {
+  try {
+    const PA = window.parent && window.parent.Android, PM = window.parent && window.parent.MV;
+    if (PM) PM._readerMedia = (cmd) => { if (!tts.on) return false; if (cmd === 'toggle') ttsToggle(); else if (cmd === 'next') ttsSkip(1); else if (cmd === 'stop') ttsStop(); return true; };
+    if (!PA || !PA.mediaKeep) return;
+    const v = view(rItem || {});
+    PA.mediaKeep(!!tts.on, 'Leyendo: ' + (v.t || 'libro'), $('rChap').textContent || v.a || '', !!tts.playing, 'reader');
+  } catch {}
+}
 function ttsUI() {
+  ttsKeep();
   $('tPlay').textContent = tts.playing ? '❚❚' : '▶';
   $('tPlay').setAttribute('aria-label', tts.playing ? 'Pausar' : 'Reproducir');
   $('tRate').textContent = tts.rate.toFixed(tts.rate % 1 ? 2 : 1).replace(/0$/, '') + '×';
@@ -1701,7 +1712,7 @@ function ttsStop(silent) {
   ttsHighlight(null); ttsWake(false);
   clearInterval(tts.sleepT); tts.sleep = 0;
   $('tts').classList.add('hidden');
-  if (!silent) ttsUI(); else $('rVoice').classList.remove('on');
+  if (!silent) ttsUI(); else { $('rVoice').classList.remove('on'); ttsKeep(); }
 }
 // Si pasas la página a mano mientras suena, la voz salta a esa página
 function ttsUserTurn() {

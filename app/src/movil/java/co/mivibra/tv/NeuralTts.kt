@@ -120,7 +120,7 @@ object NeuralTts {
             var off = 0
             while (off < s.size && my == token) { val n = tr.write(s, off, minOf(8192, s.size - off), AudioTrack.WRITE_BLOCKING); if (n <= 0) break; off += n }
             // esperar a que suene lo que quedó en el búfer
-            val t0 = System.currentTimeMillis(), maxMs = s.size * 1000L / a.sampleRate + 3000
+            val t0 = System.currentTimeMillis(); val maxMs = s.size * 1000L / a.sampleRate + 3000
             while (my == token && tr.playbackHeadPosition < s.size && System.currentTimeMillis() - t0 < maxMs) Thread.sleep(40)
             try { tr.stop(); tr.release() } catch (_: Exception) {}
             if (track === tr) track = null

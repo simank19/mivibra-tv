@@ -1656,6 +1656,12 @@ class Bridge(private val a: MainActivity) {
 
     @JavascriptInterface
     fun exit() {
-        a.runOnUiThread { a.finish() }
+        // Con música o lectura sonando, «salir» deja la app atrás en vez de cerrarla (así sigue sonando)
+        a.runOnUiThread { if (MediaKeepService.on) a.moveTaskToBack(true) else a.finish() }
+    }
+    /** Música o lectura en voz alta sonando: notificación con controles y la app sigue viva en segundo plano */
+    @JavascriptInterface
+    fun mediaKeep(on: Boolean, title: String?, text: String?, playing: Boolean, kind: String?) {
+        MediaKeepService.set(a.applicationContext, on, title ?: "", text ?: "", playing, kind ?: "music")
     }
 }

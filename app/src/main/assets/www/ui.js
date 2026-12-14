@@ -5767,6 +5767,12 @@
       '<div class="btns"><button class="btn f" data-act="tmdbTrailer" data-arg="' + esc(t.key) + '" data-autofocus>' + IC.play + 'Ver tráiler</button><button class="btn ghost f" data-act="tmdbSearch" data-arg="' + esc(t.key) + '">' + IC.search + 'Buscar parecidos</button><button class="btn ghost f" data-act="closeModal">Cerrar</button></div>');
   }
 
+  // Botones de la notificación de música / lectura (Pausar, Siguiente, Detener)
+  MV.bgMedia = function (cmd) {
+    if (MV._readerMedia) { try { if (MV._readerMedia(cmd)) return; } catch (e) {} }
+    if (!MV.audio) return;
+    if (cmd === 'toggle') MV.audio.toggle(); else if (cmd === 'next') MV.audio.next(); else if (cmd === 'stop') MV.audio.stop();
+  };
   // ---------- Reproductor de audio (radio y música) ----------
   var AU = MV.audio = (function () {
     // Dos reproductores: uno normal y otro que pasa por el ecualizador (Web Audio). Si una canción de internet no permite
@@ -5794,7 +5800,16 @@
     function useEl(a) { if (el !== a) { try { el.pause(); el.removeAttribute('src'); el.load(); } catch (e) {} el = a; } }
     function box() { return document.getElementById('mini'); }
     var repeat = MV.load('auRepeat', 'off'), rate = 1;
+    // Con música sonando, Android deja la app viva en segundo plano (notificación con Pausar / Siguiente / Detener)
+    var keepSig = '';
+    function keepSync() {
+      var A0 = window.Android; if (!A0 || !A0.mediaKeep) return;
+      var on = !!cur, pl = on && !el.paused, t = on ? String(cur.title || cur.name || 'Música') : '', x = on ? String(cur.artist || cur.sub || cur.group || '') : '';
+      var sig = on + '|' + pl + '|' + t + '|' + x; if (sig === keepSig) return; keepSig = sig;
+      try { A0.mediaKeep(on, t, x, pl, 'music'); } catch (e) {}
+    }
     function draw() {
+      keepSync();
       if (MV.npDraw) MV.npDraw();
       if (MV.wgMusicPaint) MV.wgMusicPaint();
       var b = box(); if (!b) return;
