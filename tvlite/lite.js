@@ -76,7 +76,10 @@
   var R_DOC = /(documental|documentar|docu|national geographic|nat geo|discovery|history)/i;
   var R_KIDS = /(\bkids?\b|infantil(es)?|\bniñ[oa]s\b|\bchildren|cartoons?|caricaturas|dibujos|animad[ao]s|animaci[oó]n|\banimation|\bfamily\b|disney ?(junior|jr|channel)|nick ?jr|nickelodeon|cartoon ?network|discovery ?kids|boomerang)/i;
   var R_NOTKIDS = /(terror|horror|miedo|thriller|suspenso|crimen|crime|asesin|narco|mafia|guerra|\bwar\b|er[oó]tic|adult|\+18|18\+|xxx|gore|zombi|violen|noticias|news)/i;
-  var R_ADULT = /(xxx|\+ ?18|18 ?\+|\badult|porn|er[oó]tic|hentai|playboy|sexy|sensual|para mayores|solo mayores|brazzers|onlyfans)/i;
+  var R_ADULT = /(xxx|\+ ?18|18 ?\+|\badult|porn|er[oó]tic|hentai|playboy|sexy|sensual|para mayores|solo mayores|brazzers|onlyfans|nsfw|\bsexo?\b|\bmilf|hardcore|bdsm|fetish|venus|sextreme|hustler|penthouse|dorcel|redlight|private ?(tv|spice)|xvideos|xhamster|spankbang|redtube|youporn|eporner|chaturbate|stripchat|bongacams|camsoda|\bjav\b)/i;
+  // Igual que en la versión de Android TV: títulos claramente +18 y códigos de videos para adultos (SIRO-5347, FC2-PPV-…)
+  var R_ADULT_NAME = /(xxx|porn|hentai|brazzers|onlyfans|nsfw|\bmilf\b|xvideos|xhamster|spankbang|redtube|youporn|eporner|chaturbate|stripchat|bongacams|camsoda|\bx-?rated|playboy tv|venus tv|sextreme|private spice|hustler tv|penthouse tv|dorcel tv|redlight)/i;
+  var R_CODE = /^\s*(fc2[- ]?ppv[- ]?\d+|[a-z]{2,6}-\d{3,5}|\d{6,})(\s|\(|$)/i;
   var KIDSG = {};
   function tagsOf(kind, g) {
     var t = 0;
@@ -168,6 +171,7 @@
     var b = stBase(l.url);
     return stManifest(l.url).then(function (man) {
       var out = [], jobs = [];
+      var addonAdulto = !!(man.behaviorHints && man.behaviorHints.adult) || R_ADULT.test((man.name || '') + ' ' + (man.id || '') + ' ' + (l.name || ''));
       (man.catalogs || []).forEach(function (c) {
         if (!c || !c.id || /^(tv|channel|channels|events?|radio)$/i.test(c.type || '')) return;
         var req2 = (c.extra || []).filter(function (e) { return e.isRequired && e.name !== 'skip'; }).map(function (e) { return e.name; }).concat((c.extraRequired || []).filter(function (n) { return n !== 'skip'; }));
@@ -182,7 +186,9 @@
               return getJSON(b + '/catalog/' + encodeURIComponent(c.type) + '/' + encodeURIComponent(c.id) + (ex ? '/' + ex : '') + '.json').then(function (j) {
                 var ms = j.metas || []; if (!ms.length) return;
                 ms.forEach(function (m) { if (!m.id || !m.name) return; var y = (String(m.releaseInfo || m.year || '').match(/(19|20)\d{2}/) || [''])[0];
-                  out.push(mk(l.id, kind, y && m.name.indexOf(y) < 0 ? m.name + ' (' + y + ')' : m.name, (c.name || c.id) + (g ? ' · ' + g : ''), m.poster || m.background || '', kind === 1 ? 'stremio:' + (m.type || c.type) + ':' + m.id : '', { id: 'st' + m.id, st: (m.type || c.type) + ':' + m.id, b: b })); });
+                  var gr = (c.name || c.id) + (g ? ' · ' + g : '');
+                  if (addonAdulto || R_ADULT.test((m.genres || []).join(' ')) || R_ADULT_NAME.test(m.name)) gr = '+18 · ' + gr;
+                  out.push(mk(l.id, kind, y && m.name.indexOf(y) < 0 ? m.name + ' (' + y + ')' : m.name, gr, m.poster || m.background || '', kind === 1 ? 'stremio:' + (m.type || c.type) + ':' + m.id : '', { id: 'st' + m.id, st: (m.type || c.type) + ':' + m.id, b: b })); });
                 got += ms.length; skip += ms.length;
                 if (ms.length >= 20 && got < (g ? 200 : 400)) return page();
               }).catch(function () {});
@@ -191,7 +197,7 @@
           });
         });
       });
-      return jobs.reduce(function (p, f) { return p.then(f); }, Promise.resolve()).then(function () { if (!out.length) throw new Error('El addon no trae catálogos para listar (solo da enlaces al reproducir)'); return out; });
+      return enParalelo(jobs, 3).then(function () { if (!out.length) throw new Error('El addon no trae catálogos para listar (solo da enlaces al reproducir)'); return out; });
     });
   }
   /** Enlaces directos de tus addons para un título (no se usan los de torrent) */
@@ -205,14 +211,15 @@
     })).then(function (a) { return [].concat.apply([], a); });
   }
   function stSearch(q) {
-    var adds = S.lists.filter(function (l) { return l.type === 'stremio' && l.url; });
+    var abierto = S.adult && Date.now() < S.adultUntil && view.side === 'adult';
+    var adds = S.lists.filter(function (l) { return l.type === 'stremio' && l.url && (abierto || !R_ADULT.test((l.name || '') + ' ' + l.url)); });
     return Promise.all(adds.map(function (l) {
       return stManifest(l.url).then(function (man) {
         var b = stBase(l.url);
         return Promise.all((man.catalogs || []).filter(function (c) { return (c.extra || []).some(function (e) { return e.name === 'search'; }) || (c.extraSupported || []).indexOf('search') >= 0; }).map(function (c) {
           var kind = /^(series|anime|tv)$/i.test(c.type) ? 2 : 1;
           return getJSON(b + '/catalog/' + encodeURIComponent(c.type) + '/' + encodeURIComponent(c.id) + '/search=' + encodeURIComponent(q) + '.json', null, 15000).then(function (j) {
-            return (j.metas || []).slice(0, 30).map(function (m) { return mk(l.id, kind, m.name, c.name || 'Addon', m.poster || '', kind === 1 ? 'stremio:' + (m.type || c.type) + ':' + m.id : '', { id: 'st' + m.id, st: (m.type || c.type) + ':' + m.id, b: b }); });
+            return (j.metas || []).slice(0, 30).map(function (m) { var it = mk(l.id, kind, m.name, c.name || 'Addon', m.poster || '', kind === 1 ? 'stremio:' + (m.type || c.type) + ':' + m.id : '', { id: 'st' + m.id, st: (m.type || c.type) + ':' + m.id, b: b }); if (R_ADULT.test((m.genres || []).join(' ')) || R_ADULT_NAME.test(m.name) || R_CODE.test(m.name) || (man.behaviorHints && man.behaviorHints.adult)) it.a = 1; return it; });
           }).catch(function () { return []; });
         }));
       }).then(function (a) { return [].concat.apply([], a); }).catch(function () { return []; });
@@ -379,10 +386,17 @@
 
   // ---------- Carga de listas (lo guardado sale al instante; se renueva cada 12 horas) ----------
   var LOADING = '';
+  /** Corre tareas de a `n` a la vez (más rápido que una por una, sin ahogar el TV). */
+  function enParalelo(tareas, n) {
+    var i = 0;
+    function sig() { if (i >= tareas.length) return Promise.resolve(); var t = tareas[i++]; return Promise.resolve().then(t).catch(function () {}).then(sig); }
+    var hilos = []; for (var k = 0; k < Math.min(n, tareas.length); k++) hilos.push(sig());
+    return Promise.all(hilos);
+  }
   function loadLists(force, onStep) {
     var all = [], ls = S.lists.slice();
-    return ls.reduce(function (p, l) {
-      return p.then(function () {
+    return enParalelo(ls.map(function (l) {
+      return function () {
         var type = l.type || 'm3u', key = 'list:' + l.id;
         if (['m3u', 'url', 'xtream', 'stremio'].indexOf(type) < 0) { S.status[l.id] = { name: l.name, type: type, n: 0, err: 'Este tipo de lista no está en la versión para LG/Samsung' }; return; }
         return idbGet(key).then(function (c) {
@@ -396,10 +410,20 @@
             S.status[l.id] = { name: l.name, type: type, n: c && c.items ? c.items.length : 0, at: c ? c.ts : 0, err: e.message };
           });
         });
-      });
-    }, Promise.resolve()).then(function () {
+      };
+    }), 2).then(function () {
       // Las reglas pueden cambiar (categorías infantiles elegidas): se recalculan sobre lo guardado
-      all.forEach(function (it) { it.t = tagsOf(it.k, it.g); it.a = R_ADULT.test(it.g) ? 1 : 0; });
+      // +18 igual que en Android TV: por la lista o addon (su nombre), por la categoría, por el título
+      // y por categorías llenas de códigos de videos para adultos (aunque se llamen «Popular» o «Japón»).
+      var adl = {}; S.lists.forEach(function (l) { if (R_ADULT.test((l.name || '') + ' ' + (l.url || ''))) adl[l.id] = 1; });
+      var cuenta = {};
+      all.forEach(function (it) { if (it.k === 0) return; var k = it.s + '|' + it.g, c = cuenta[k] || (cuenta[k] = [0, 0]); c[0]++; if (R_CODE.test(it.n) || R_ADULT_NAME.test(it.n)) c[1]++; });
+      all.forEach(function (it) {
+        var c = cuenta[it.s + '|' + it.g];
+        it.t = tagsOf(it.k, it.g);
+        it.a = adl[it.s] || R_ADULT.test(it.g) || R_ADULT_NAME.test(it.n) || (c && c[1] >= 3 && c[1] * 4 >= c[0]) ? 1 : 0;
+        if (it.a) it.t &= ~T.KIDS;
+      });
       index(all); LOADING = '';
     });
   }

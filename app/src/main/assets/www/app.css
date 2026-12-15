@@ -1820,3 +1820,6 @@ html .side .mvpill { display: none !important; }
 html .sb-play.f:focus-visible, html .sb-play.f.kf, html .chip.on.f:focus-visible, html .chip.on.f.kf { box-shadow: 0 0 0 3px var(--accent), 0 0 18px var(--glow) !important; }
 html .chip.f:focus-visible, html .chip.f.kf { box-shadow: 0 0 0 2px var(--accent) !important; }
 html .sb-ic.f:focus-visible, html .sb-ic.f.kf { background: var(--accent) !important; color: var(--on-accent) !important; }
+/* Samsung / LG: el vidrio (desenfoque) es lo que más pone lento al navegador del TV: se apaga */
+html.webtv *, html.webtv *::before, html.webtv *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; animation-duration: .01s !important; }
+html.webtv .glass { background: rgba(20, 22, 28, .94) !important; }

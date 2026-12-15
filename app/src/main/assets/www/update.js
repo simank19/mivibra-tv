@@ -5,6 +5,9 @@
   var REPO = 'simank19/mivibra-tv';
   var checking = false, shownFor = 0, lastCheck = 0;
   var PC = !!(MV.device && MV.device.desktop);
+  // Samsung / LG: la app se actualiza sola al abrir (toma la versión publicada), así que no hay avisos ni campana
+  var SOLA = !!(MV.device && MV.device.webtv);
+  MV.autoActualiza = SOLA;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function current() { return +(MV.device.versionCode || 0); }
@@ -44,6 +47,7 @@
 
   /** manual = true cuando se pulsa "Buscar actualizaciones" en Ajustes */
   MV.checkUpdate = function (manual) {
+    if (SOLA) { if (manual) MV.toast('En este TV la app se actualiza sola cada vez que la abres'); return Promise.resolve(null); }
     if (!MV.native || !current()) { if (manual) MV.toast('Disponible en la app instalada'); return Promise.resolve(null); }
     if (checking) return Promise.resolve(null);
     checking = true; lastCheck = Date.now();

@@ -389,7 +389,7 @@
   /** Campana de actualización disponible (solo aparece si hay una versión nueva sin instalar). */
   // Siempre visible: con versión nueva tiene un punto rojo y abre el aviso; sin ella, busca actualizaciones al momento
   MV.updBell = function () {
-    if (MV.isKids && MV.isKids()) return '';
+    if ((MV.isKids && MV.isKids()) || MV.autoActualiza) return '';
     var u = MV.pendingUpdate;
     return '<button class="qbtn bell f' + (u ? ' has' : '') + '" data-act="showUpdate" data-fid="q-upd" aria-label="' + (u ? 'Actualización disponible' : 'Buscar actualizaciones') + '" title="' + (u ? 'Actualizar a la versión ' + esc(u.version) : 'Buscar actualizaciones') + '">' + IC.bell + (u ? '<i class="dot"></i>' : '') + '</button>';
   };
@@ -1187,7 +1187,8 @@
         case 'browser': return x(wgTile('', IC.globe, 'Navegador', 'Google, YouTube y más', 'nav', 'browser'));
         case 'books': return x(wgTile('', IC.book, 'Lectura', lb ? 'Leyendo: ' + (lb.name || '') : 'Mangas, cómics y libros', 'nav', 'books'));
         case 'music': return x(musicWidget());
-        case 'support': return x(upd ? wgTile('', IC.download, 'Actualizar', 'Versión ' + upd.version + ' lista', 'showUpdate') :
+        case 'support': if (MV.autoActualiza) return x(wgTile('', IC.gear || IC.refresh, 'Ajustes', 'Listas, perfiles y +18', 'nav', 'settings'));
+          return x(upd ? wgTile('', IC.download, 'Actualizar', 'Versión ' + upd.version + ' lista', 'showUpdate') :
           diag ? wgTile('', IC.refresh, 'Soporte', MV.device && MV.device.desktop ? 'Soporte MiVibra PC' : 'Optimizar el equipo', 'openDiag') : wgTile('', IC.download, 'Soporte', 'Buscar actualizaciones', 'showUpdate'));
         default: return hwTile(t);
       }
@@ -3477,7 +3478,7 @@
   SETTINGS.about = function () {
     return '<div class="panel glass"><h2>MiVibra TV</h2><p>Versión ' + esc(MV.device.version || '') + ' · ' + esc(MV.device.model || '') + '</p>' +
       '<div class="line"><div class="t"><b>Versión instalada: ' + esc(MV.device.versionCode || '—') + '</b><span>' + (MV.latestVersion ? (MV.latestVersion > (MV.device.versionCode || 0) ? 'Hay una versión nueva: ' + MV.latestVersion : 'Estás al día (última publicada: ' + MV.latestVersion + ')') : 'Toca Buscar para comparar con la última publicada') + '</span></div>' +
-      '<button class="btn f" data-act="checkUpdate">' + IC.refresh + (MV.pendingUpdate ? 'Actualizar ahora' : 'Buscar actualizaciones') + '</button></div>' +
+      (MV.autoActualiza ? '<span class="muted">Se actualiza sola al abrir</span>' : '<button class="btn f" data-act="checkUpdate">' + IC.refresh + (MV.pendingUpdate ? 'Actualizar ahora' : 'Buscar actualizaciones') + '</button>') + '</div>' +
       '<p>Reproductor de listas IPTV para Android TV, celular y tablet. MiVibra TV no incluye ni vende contenido: reproduce las listas que tú agregas y canales gratuitos públicos.</p>' +
       '<h3>Licencias y créditos</h3><p style="font-size:13px;line-height:1.6">Código de MiVibra TV: GPL-3.0 · Emulación: LibretroDroid y núcleos libretro (GPL; algunos núcleos solo permiten uso no comercial) · Avatares: alohe/avatars (MIT) · Reproductor: AndroidX Media3 (Apache 2.0) · Servidor del mando: NanoHTTPD (BSD) · Código QR: qrcode-generator (MIT) · Canales gratis: Free-TV/IPTV e iptv-org · Fichas: TMDB y MyAnimeList (Jikan) · Cine clásico: Internet Archive · Freedoom (BSD) · Íconos de consolas: KyleBing/retro-game-console-icons (CC BY 4.0) · Marcos de consolas: libretro/overlay-borders (MIT; colecciones Nosh01 y NyNy77).</p>' +
       '<p style="font-size:12px">Este producto usa la API de TMDB pero no está respaldado ni certificado por TMDB.</p></div>';
