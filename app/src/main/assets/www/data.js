@@ -193,7 +193,7 @@
     kdrama: /(k-?dramas?|doramas?|coreanas?|coreanos?|korean|korea|asian drama|c-?drama|j-?drama)/i,
     // Telenovelas (latinas, turcas, brasileñas…): sección propia, aparte de Series
     novela: /(tele-?novelas?|\bnovelas?\b|culebr[oó]n(es)?|teleseries?|series? turcas?|dizis?\b|soap ?operas?|\bsoap\b)/i,
-    adult: /(xxx|\+18|18\+|\badult|porn|erotic|er[oó]tico|hentai|playboy|sexy)/i,
+    adult: /(xxx|\+ ?18|18 ?\+|\badult|porn|erotic|er[oó]tico|hentai|playboy|sexy|onlyfans|brazzers|nsfw|\bsexo?\b|\bmilf|hardcore|bdsm|fetish|venus|sextreme|hustler|penthouse|dorcel|redlight|private ?(tv|spice)|xvideos|xhamster|spankbang|redtube|youporn|eporner|chaturbate|stripchat|bongacams|camsoda|\bjav\b)/i,
     movie: /\b(pel[ií]culas?|movies?|vod|cine|films?)\b/i,
     series: /\b(series?|temporadas?|tv shows?|novelas?|telenovelas?)\b/i,
     music: /\b(m[uú]sica|music|radio)\b/i,

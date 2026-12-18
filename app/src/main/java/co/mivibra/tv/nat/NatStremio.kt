@@ -110,7 +110,7 @@ object NatStremio {
                         val metas = try { json(b + "/catalog/" + Uri.encode(type) + "/" + Uri.encode(c.optString("id")) + "/search=" + Uri.encode(q) + ".json", 12000).optJSONArray("metas") } catch (_: Exception) { null } ?: JSONArray()
                         (0 until minOf(40, metas.length())).mapNotNull { metas.optJSONObject(it) }.mapNotNull { m ->
                             val id = m.optString("id"); val name = m.optString("name"); if (id.isBlank() || name.isBlank()) return@mapNotNull null
-                            if (Rules.adult(name) || Rules.adultName(name) || Rules.adult(strs(m.optJSONArray("genres")).joinToString(" "))) return@mapNotNull null
+                            if (Rules.adult(name) || Rules.adultCode(name) || Rules.adult(strs(m.optJSONArray("genres")).joinToString(" "))) return@mapNotNull null
                             val year = Regex("(19|20)\\d{2}").find(m.optString("releaseInfo").ifBlank { m.optString("year") })?.value.orEmpty()
                             val mt = m.optString("type").ifBlank { type }
                             NatDb.Item("$lid:st:$mt:$id", kind, if (year.isNotBlank() && !name.contains(year)) "$name ($year)" else name, c.optString("name"),

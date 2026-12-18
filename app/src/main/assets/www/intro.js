@@ -107,6 +107,7 @@
     if (!el) return;
     clearTimeout(endT);
     try { if (ac) ac.close(); } catch (e) {}
+    if (sinAnim) { sinAnim = false; document.documentElement.classList.add('no-anim'); }
     if (native) { native = false; try { window.Android.introAudio(false); } catch (e) {} }
     if (wavAudio) { try { var wa = wavAudio; var v = 1, fade = setInterval(function () { v -= .1; if (v <= 0) { clearInterval(fade); wa.pause(); } else wa.volume = v; }, 40); } catch (e) {} wavAudio = null; }
     ac = null; bus = null;
@@ -119,6 +120,7 @@
     if (done) done();
   }
   function onKey(e) { if (!el) return; e.preventDefault(); e.stopImmediatePropagation(); finish(); }
+  var sinAnim = false;
   MV.introShowing = function () { return !!el; };
   MV.introSkip = finish;
   MV.playIntro = function (force, cb) {
@@ -141,6 +143,10 @@
       '</div><div class="iv-dots"><i class="iv-d1"><b></b></i><i class="iv-d2"><b></b></i><i class="iv-d3"><b></b></i><i class="iv-d4"><b></b></i></div>' +
       '<div class="skip"><i class="iv-gl">OK</i>Saltar</div>';
     var fit = function () { var st = el && el.querySelector('.iv-stage'); if (st) st.style.transform = 'translate(-50%,-50%) scale(' + Math.min(window.innerWidth / W, window.innerHeight / H) + ')'; };
+    // Con «sin animaciones» (o en TV de bajo rendimiento) las escenas quedaban invisibles: solo se oía la música
+    // sobre el fondo gris. Mientras dura la intro se permiten sus animaciones.
+    sinAnim = document.documentElement.classList.contains('no-anim');
+    if (sinAnim) document.documentElement.classList.remove('no-anim');
     document.body.appendChild(el); fit();
     el.addEventListener('click', finish);
     window.addEventListener('keydown', onKey, true);

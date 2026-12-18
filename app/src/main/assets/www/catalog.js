@@ -311,6 +311,13 @@
   // Sin emojis en nombres, categorías y tipos que traen las listas ("⭐Acción ⭐", "🔴 EN VIVO"…)
   var EMOJI = /[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\u2B50\u2B55\uFE0F\u200D\u20E3]/g;
   MV.noEmoji = function (s) { return String(s == null ? '' : s).replace(EMOJI, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s|·\-–:]+|[\s|·\-–:]+$/g, '').trim(); };
+  var ADULT_NAME = /(xxx|porn|hentai|brazzers|onlyfans|nsfw|\bmilf\b|xvideos|xhamster|spankbang|redtube|youporn|eporner|chaturbate|stripchat|bongacams|camsoda|\bx-?rated|playboy tv|venus tv|sextreme|private spice|hustler tv|penthouse tv|dorcel tv|redlight)/i;
+  var ADULT_CODE = /^\s*(fc2[- ]?ppv[- ]?\d+|[a-z]{2,6}-\d{3,5}|\d{6,})(\s*(\(\d{4}\))?\s*)$/i;
+  var LN = {}, LNat = 0;
+  function listaNombre(id) {
+    if (Date.now() - LNat > 5000) { LN = {}; (S.lists || []).forEach(function (l) { if (l) LN[l.id] = (l.name || '') + ' ' + (l.url || ''); }); LNat = Date.now(); }
+    return LN[id] || '';
+  }
   function tags(o) {
     // Addons de Stremio: español (si ya se tradujo) y categoría de la app según el género, también en lo guardado de antes
     if (o.st && MV.stFix) MV.stFix(o);
@@ -344,6 +351,11 @@
     // +18: en películas y series solo cuenta la CATEGORÍA (títulos como "xXx", "Vida adulta" o "MaXXXine" no son +18)
     // Addons: el nombre del addon/catálogo también cuenta (su categoría ahora es el género y ya no dice "+18")
     o.adult = o.type === 'live' ? RX.adult.test(g) : RX.adult.test((o.group || '') + (o.st ? ' ' + (o.src || '') : ''));
+    // Igual que en la versión nativa de TV: lista o addon con nombre +18 (todo lo suyo), títulos +18 y
+    // códigos de videos para adultos (SIRO-5347, FC2-PPV-…) aunque la categoría se llame «Popular» o «Japón»
+    if (!o.adult && o.list) { var ln = listaNombre(o.list); if (ln && RX.adult.test(ln)) o.adult = true; }
+    if (!o.adult && o.type !== 'live' && (ADULT_NAME.test(o.name || '') || ADULT_CODE.test(o.orig || o.name || ''))) o.adult = true;
+    if (o.adult) o.kids = false;
     if (o.type === 'live') o.country = D.countryOf(o);
     o.lang = o.langFixed || D.langOf(o);
     if (o.type !== 'live' || o.doc || o.kids) {
