@@ -95,7 +95,7 @@ object NatStremio {
                 val b = base(l.optString("url")); val lid = l.optString("id").ifBlank { b }
                 val man = synchronized(manCache) { manCache[b] } ?: try { manifest(b).also { m -> synchronized(manCache) { manCache[b] = m } } } catch (_: Exception) { continue }
                 // El buscador nunca muestra +18 (eso solo se ve en la sección +18, con su PIN)
-                if (isAdult(man, l.optString("name"))) continue
+                if (isAdult(man, l.optString("name")) || Rules.adult(l.optString("name") + " " + l.optString("url"))) continue
                 val cats = man.optJSONArray("catalogs") ?: continue
                 for (ci in 0 until cats.length()) {
                     val c = cats.optJSONObject(ci) ?: continue; val type = c.optString("type")
