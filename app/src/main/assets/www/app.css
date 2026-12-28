@@ -1845,3 +1845,5 @@ html.movil .card .th { border-radius: 18px; }
 @keyframes mvGhost { from { background-position: 120% 0; } to { background-position: -100% 0; } }
 html.lite .card.ghost .th, html.lite .stopt.ghost { animation: none; }
 #noRes[hidden] { display: none; }
+.vcard .vdur { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.78); color: #fff; padding: 2px 6px; border-radius: 6px; font: 700 11px var(--ui); }
+.vcard.ghost { pointer-events: none; } .vcard.ghost .th { background: rgba(255,255,255,.07); border-color: transparent; }

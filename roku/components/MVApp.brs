@@ -471,14 +471,8 @@ end function
 
 function musicGroups() as Object
     return [
-        { g: "Música libre · Tendencias", n: [], lz: { cmd: "music", kind: "aud" } }
-        { g: "Música libre · Latina", n: [], lz: { cmd: "music", kind: "aud", genre: "Latin" } }
-        { g: "Música libre · Electrónica", n: [], lz: { cmd: "music", kind: "aud", genre: "Electronic" } }
-        { g: "Música libre · Hip-Hop", n: [], lz: { cmd: "music", kind: "aud", genre: "Hip-Hop/Rap" } }
-        { g: "Música libre · Pop", n: [], lz: { cmd: "music", kind: "aud", genre: "Pop" } }
-        { g: "Música libre · Rock", n: [], lz: { cmd: "music", kind: "aud", genre: "Rock" } }
-        { g: "Música libre · Reggae", n: [], lz: { cmd: "music", kind: "aud", genre: "Reggae" } }
-        { g: "🔍 Buscar música…", n: [], kb: "music" }
+        { g: "Música · Lo más escuchado", n: [], lz: { cmd: "yt", cat: "10" } }
+        { g: "🔍 Buscar música…", n: [], kb: "yt" }
         { g: "Radio · Colombia", n: [], lz: { cmd: "music", kind: "radio", cc: "CO" } }
         { g: "Radio · México", n: [], lz: { cmd: "music", kind: "radio", cc: "MX" } }
         { g: "Radio · Argentina", n: [], lz: { cmd: "music", kind: "radio", cc: "AR" } }

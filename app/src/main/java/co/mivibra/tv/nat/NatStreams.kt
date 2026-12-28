@@ -79,6 +79,45 @@ object NatStreams {
         return out
     }
 
+    // ---- Música: canciones, videos y listas de YouTube ----
+    private fun html(t: String) = android.text.Html.fromHtml(t, 0).toString()
+    /** Respuesta guardada en el equipo: el cupo diario de búsquedas de YouTube lo comparten todos los usuarios */
+    private fun ytJson(ctx: Context, path: String, hours: Int): JSONObject {
+        val f = java.io.File(java.io.File(ctx.cacheDir, "ytm").also { it.mkdirs() }, Integer.toHexString(path.hashCode()) + "_" + path.length + ".json")
+        fun old() = try { if (f.exists()) JSONObject(f.readText()).takeIf { it.optString("_p") == path } else null } catch (_: Exception) { null }
+        val age = System.currentTimeMillis() - f.lastModified()
+        if (f.exists() && age < hours * 3600_000L) old()?.let { return it }
+        return try {
+            val j = getJson("https://www.googleapis.com/youtube/v3/$path&key=" + Uri.encode(ytKey(ctx))).put("_p", path)
+            try { val t = java.io.File(f.path + ".tmp"); t.writeText(j.toString()); t.renameTo(f); f.parentFile?.listFiles()?.takeIf { it.size > 200 }?.sortedBy { it.lastModified() }?.take(60)?.forEach { it.delete() } } catch (_: Exception) {}
+            j
+        } catch (e: Exception) { (if (age < 25 * 86400_000L) old() else null) ?: throw e }
+    }
+    private fun vids(j: JSONObject): List<Vid> { val a = j.optJSONArray("items") ?: JSONArray()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { v -> val s = v.optJSONObject("snippet") ?: return@mapNotNull null
+            val o = v.optJSONObject("id"); val pl = o?.optString("playlistId").orEmpty()
+            val id = if (pl.isNotBlank()) "pl:$pl" else s.optJSONObject("resourceId")?.optString("videoId")?.takeIf { it.isNotBlank() } ?: (if (o != null) o.optString("videoId") else v.optString("id"))
+            if (id.isBlank() || s.optString("title") == "Private video" || s.optString("title") == "Deleted video") return@mapNotNull null
+            Vid(id, html(s.optString("title")), (if (pl.isNotBlank()) "Lista · " else "") + html(s.optString("videoOwnerChannelTitle").ifBlank { s.optString("channelTitle") }), s.optJSONObject("thumbnails")?.let { t -> (t.optJSONObject("medium") ?: t.optJSONObject("default"))?.optString("url") }.orEmpty()) } }
+    /** Sin búsqueda: lo más escuchado. Con búsqueda: canciones y videos (solo los que se pueden ver aquí) y al final las listas */
+    fun music(ctx: Context, q: String, kids: Boolean = false): List<Vid> {
+        if (q.isBlank()) return vids(ytJson(ctx, "videos?part=snippet&chart=mostPopular&videoCategoryId=10&regionCode=CO&maxResults=50", 6))
+        val all = vids(ytJson(ctx, "search?part=snippet&type=video,playlist&maxResults=50&regionCode=CO&relevanceLanguage=es&safeSearch=" + (if (kids) "strict" else "moderate") + "&q=" + Uri.encode(q), 168))
+        val (pls, vs) = all.partition { it.id.startsWith("pl:") }
+        if (vs.isEmpty()) return pls
+        val good = try {
+            val a = ytJson(ctx, "videos?part=snippet,status&id=" + vs.joinToString(",") { it.id }, 48).optJSONArray("items") ?: JSONArray()
+            val by = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associateBy { it.optString("id") }
+            val ok = vs.filter { v -> by[v.id]?.let { it.optJSONObject("status")?.optBoolean("embeddable", true) != false } == true }
+            ok.filter { by[it.id]?.optJSONObject("snippet")?.optString("categoryId") == "10" }.let { if (it.size >= 4) it else ok }
+        } catch (_: Exception) { vs }
+        return good + pls
+    }
+    fun playlist(ctx: Context, id: String): List<Vid> { val out = ArrayList<Vid>(); var tok = ""
+        for (n in 0 until 4) { val j = try { ytJson(ctx, "playlistItems?part=snippet&maxResults=50&playlistId=" + Uri.encode(id) + (if (tok.isNotBlank()) "&pageToken=$tok" else ""), 48) } catch (e: Exception) { if (out.isEmpty()) throw e; break }
+            out.addAll(vids(j)); tok = j.optString("nextPageToken"); if (tok.isBlank()) break }
+        return out }
+
     fun favs(ctx: Context, tab: String): List<String> = try { val a = JSONObject(prefs(ctx).getString("streamFavs", "{}") ?: "{}").optJSONArray(tab) ?: JSONArray()
         (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } catch (_: Exception) { emptyList() }
     fun addFav(ctx: Context, tab: String, ch: String) {
@@ -89,6 +128,10 @@ object NatStreams {
     fun clean(ch: String) = ch.trim().lowercase().removePrefix("@").replace(Regex("^https?://(www\\.)?(twitch\\.tv|kick\\.com)/"), "").split('/', '?', '#').first()
 
     /** Abre con el reproductor oficial: YouTube en su app (o su reproductor incrustado), Twitch y Kick con su reproductor incrustado */
+    fun playList(ctx: Context, l: List<Vid>, i: Int) {
+        val from = maxOf(0, i - 20); val q = l.drop(from).take(150)
+        ctx.startActivity(Intent(ctx, EmbedActivity::class.java).putExtra("tab", "youtube").putExtra("id", l[i].id).putExtra("ids", q.map { it.id }.toTypedArray()).putExtra("names", q.map { it.title }.toTypedArray()).putExtra("at", i - from))
+    }
     fun play(ctx: Context, tab: String, id: String) {
         // YouTube se ve dentro de la app con su reproductor oficial incrustado; si el dueño del video no permite incrustarlo, se abre la app de YouTube
         if (tab != "youtube") addFav(ctx, tab, id)
@@ -124,27 +167,40 @@ class EmbedActivity : Activity() {
             else -> "https://player.twitch.tv/?channel=$id&parent=$host&autoplay=true&muted=false"
         }
         yt = tab == "youtube"; ytId = intent.getStringExtra("id").orEmpty()
+        ids = intent.getStringArrayExtra("ids") ?: emptyArray(); names = intent.getStringArrayExtra("names") ?: emptyArray(); at = intent.getIntExtra("at", 0)
         val html = if (yt) ytPage(id) else "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head><body style='margin:0;background:#000;overflow:hidden'>" +
             "<iframe src='$src' allow='autoplay; fullscreen; encrypted-media; picture-in-picture' allowfullscreen style='border:0;width:100vw;height:100vh'></iframe></body></html>"
         if (yt) web.addJavascriptInterface(object {
-            @android.webkit.JavascriptInterface fun blocked() { runOnUiThread { openApp() } }
+            // En una lista, la que no se puede ver aquí se salta; un video suelto se abre en la app de YouTube
+            @android.webkit.JavascriptInterface fun blocked() { runOnUiThread { if (ids.size > 1) { if (++skips <= 8) step(1) else finish() } else openApp() } }
+            @android.webkit.JavascriptInterface fun ended() { runOnUiThread { if (ids.size > 1) step(1) } }
+            @android.webkit.JavascriptInterface fun playing() { runOnUiThread { skips = 0 } }
             @android.webkit.JavascriptInterface fun state(s: String) { runOnUiThread { hint.text = s; hint.visibility = if (s.isBlank()) View.GONE else View.VISIBLE } }
         }, "NatYT")
         web.loadDataWithBaseURL("https://$host/", html, "text/html", "utf-8", null)
     }
     private var yt = false; private var ytId = ""; private lateinit var hint: android.widget.TextView
+    private var ids: Array<String> = emptyArray(); private var names: Array<String> = emptyArray(); private var at = 0; private var skips = 0
+    /** Siguiente o anterior de la cola de música */
+    private fun step(d: Int) {
+        val n = at + d; if (n < 0) return; if (n >= ids.size) { finish(); return }
+        at = n; ytId = ids[n]
+        web.evaluateJavascript("go(" + JSONObject.quote(ytId) + "," + JSONObject.quote(names.getOrElse(n) { "" }) + ")", null)
+    }
     private fun openApp() {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytId"))) } catch (_: Exception) { android.widget.Toast.makeText(this, "Este video no se puede ver aquí", android.widget.Toast.LENGTH_LONG).show() }
         finish()
     }
     /** Reproductor oficial de YouTube (API IFrame) manejado con el control remoto */
+    private val tip get() = if (ids.size > 1) "OK pausa · ◀ ▶ 10 s · ▲ anterior · ▼ siguiente" else "OK pausa · ◀ ▶ 10 s · ▲ ▼ volumen"
     private fun ytPage(id: String) = """<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head>
 <body style='margin:0;background:#000;overflow:hidden'><div id=p></div>
 <script>
 var P,T=0;function st(s){NatYT.state(s);clearTimeout(T);if(s)T=setTimeout(function(){NatYT.state('')},1800)}
 function onYouTubeIframeAPIReady(){P=new YT.Player('p',{width:'100%',height:'100%',videoId:'$id',playerVars:{autoplay:1,playsinline:1,rel:0,fs:0},
-events:{onReady:function(e){e.target.playVideo();st('OK pausa · ◀ ▶ 10 s · ▲ ▼ volumen')},onError:function(e){if(e.data==101||e.data==150||e.data==153)NatYT.blocked();else st('No se pudo reproducir este video')}}});
+events:{onReady:function(e){e.target.playVideo();st('$tip')},onError:function(e){if(e.data==101||e.data==150||e.data==153)NatYT.blocked();else if(e.data==100||e.data==2||e.data==5)NatYT.blocked();else st('No se pudo reproducir este video')},onStateChange:function(e){if(e.data===0)NatYT.ended();if(e.data===1)NatYT.playing()}}});
 document.getElementById('p').style.cssText='position:fixed;inset:0;width:100vw;height:100vh'}
+function go(i,n){if(P&&P.loadVideoById){P.loadVideoById(i);st('♪ '+n)}}
 function k(c){if(!P||!P.getPlayerState)return;var t=P.getCurrentTime()||0;
 if(c=='ok'){if(P.getPlayerState()==1){P.pauseVideo();st('Pausa')}else{P.playVideo();st('')}}
 else if(c=='l'){P.seekTo(Math.max(0,t-10),true);st('−10 s')}else if(c=='r'){P.seekTo(t+10,true);st('+10 s')}
@@ -152,6 +208,10 @@ else if(c=='u'){P.unMute();P.setVolume(Math.min(100,P.getVolume()+10));st('Volum
 </script><script src='https://www.youtube.com/iframe_api'></script></body></html>"""
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) { finish(); return true }
+        if (yt && ids.size > 1) when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_CHANNEL_UP -> { step(1); return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN -> { step(-1); return true }
+        }
         if (yt) {
             val c = when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> "ok"

@@ -1955,54 +1955,50 @@ private fun CardList(key: String, load: () -> List<NatMedia.Card>, empty: String
 
 @Composable
 private fun MusicScreen(pid: String, onBack: () -> Unit) {
+    // Música es solo YouTube: buscar, oír canciones y videos uno tras otro, y abrir listas
     val ctx = LocalContext.current
-    BackHandler { onBack() }
     var q by rememberSaveable { mutableStateOf("") }
     var sent by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf("store") }
-    LaunchedEffect(Unit) { co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natMusic&&MV.ACT.natMusic()") }
-    // Mientras la app termina de leer la tienda de la nube, se vuelve a preguntar
-    LaunchedEffect(Unit) {
-        repeat(48) {
-            kotlinx.coroutines.delay(2500)
-            // Solo se mira el comienzo (con miles de canciones leer todo cada vez trababa la pantalla)
-            val r = NatBus.data["music"]
-            if (r != null && !r.take(200).contains("\"loading\":true")) return@LaunchedEffect
-            co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natMusic&&MV.ACT.natMusic()")
-        }
-    }
-    // La lista se lee por detrás y queda guardada en el equipo: la próxima vez la música aparece de una, aunque la nube tarde
-    var data by remember { mutableStateOf(Mem.m["musicData"] as? JSONObject) }
-    val raw = NatBus.data["music"]
-    LaunchedEffect(raw) {
-        val f = java.io.File(ctx.filesDir, "nat_music.json")
-        val o = io(null as JSONObject?) {
-            if (raw != null) { val n = JSONObject(raw); if ((n.optJSONArray("store")?.length() ?: 0) > 0) { java.io.File(f.path + ".tmp").let { t -> t.writeText(raw); t.renameTo(f) }; n }
-                // La nube todavía no contesta: se sigue mostrando lo último que hubo
-                else if (n.optBoolean("loading") && f.isFile) JSONObject(f.readText()).also { c -> n.optJSONArray("local")?.let { c.put("local", it) }; c.put("scanning", n.optBoolean("scanning")) } else n }
-            else if (data == null && f.isFile) JSONObject(f.readText()) else null
-        }
-        if (o != null) { Mem.m["musicData"] = o; data = o }
+    var pl by rememberSaveable { mutableStateOf("") }
+    var plName by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf("") }
+    BackHandler { if (pl.isNotEmpty()) pl = "" else if (sent.isNotEmpty()) { sent = ""; q = "" } else onBack() }
+    val key = "ytm:$sent|$pl"
+    var list by remember(key) { mutableStateOf(Mem.m[key] as? List<NatStreams.Vid>) }
+    var err by remember(key) { mutableStateOf("") }
+    val hasKey = remember { NatStreams.ytKey(ctx).isNotBlank() }
+    LaunchedEffect(key) {
+        if (!hasKey || list != null) return@LaunchedEffect
+        try { val kids = NatDb.get(ctx).kidsOnly; val r = withContext(Dispatchers.IO) { if (pl.isNotEmpty()) NatStreams.playlist(ctx, pl) else NatStreams.music(ctx, sent, kids) }; Mem.m[key] = r; list = r }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { err = if (e.message.orEmpty().contains("403")) "Se acabaron por hoy las búsquedas de YouTube. Vuelven mañana." else "YouTube no respondió. Revisa el internet del TV."; list = emptyList() }
     }
     Column(Modifier.fillMaxSize().padding(end = 30.dp)) {
-        SearchHead("Música", "Buscar canciones o artistas…", q, { q = it }, { sent = q.trim() }, onBack) {
-            Pill("MiVibra Music Store", tab == "store") { tab = "store" }
-            Pill("Mi música", tab == "mine") { tab = "mine" }
-            Pill("Música libre", tab == "free") { tab = "free" }
-            Pill("YouTube Music", false) { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://music.youtube.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
-        }
-        when (tab) {
-            "store" -> data.let { if (it == null) {
-                var slow by remember { mutableIntStateOf(0) }
-                LaunchedEffect(slow) { if (slow % 2 == 0) { kotlinx.coroutines.delay(25_000); slow++ } }
-                Column { Text(if (slow % 2 == 0) "Cargando la música…" else "La tienda de música está tardando. Mientras tanto puedes oír «Mi música» o «Música libre».", color = Color(0xFFB8BCC4), fontSize = 16.sp)
-                    if (slow % 2 == 1) Row(Modifier.padding(top = 10.dp)) { Pill("Intentar de nuevo", false) { slow++; co.mivibra.tv.MainActivity.runJs("MV.ACT&&MV.ACT.natMusic&&MV.ACT.natMusic()") } } }
-            } else StoreMusic(it, q.trim()) }
-            "mine" -> MyMusic(data ?: JSONObject(), q.trim())
-            else -> {
-                Text(if (sent.isEmpty()) "Lo más escuchado hoy · música libre de Audius" else "Resultados para «$sent»", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                CardList("music:$sent", { NatMedia.music(sent) }, "Sin canciones.") { l, i -> play(ctx, l.map { Triple(it.url, it.title, it.sub) }, i, false, null) }
+        SearchHead("Música", "Buscar canción, artista, álbum o lista…", q, { q = it }, { pl = ""; kind = ""; sent = q.trim() }, { if (pl.isNotEmpty()) pl = "" else onBack() }) {
+            if (pl.isEmpty() && sent.isNotEmpty()) {
+                Pill("Todo", kind == "") { kind = "" }
+                Pill("Canciones y videos", kind == "v") { kind = "v" }
+                Pill("Listas", kind == "l") { kind = "l" }
             }
+        }
+        if (!hasKey) { Text("Para buscar música, el administrador debe poner la clave de YouTube en Ajustes de la app.", color = Color(0xFFB8BCC4), fontSize = 16.sp, modifier = Modifier.padding(top = 14.dp)); return@Column }
+        val l = list ?: return@Column
+        val all = pl.isNotEmpty() || sent.isEmpty()
+        val vids = if (!all && kind == "l") emptyList() else l.filter { !it.id.startsWith("pl:") }
+        val pls = if (!all && kind == "v") emptyList() else l.filter { it.id.startsWith("pl:") }
+        if (vids.isEmpty() && pls.isEmpty()) { Text(err.ifBlank { "No encontré canciones." }, color = Color(0xFFB8BCC4), fontSize = 16.sp); return@Column }
+        @Composable fun H(t: String) = Text(t, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+        val full: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+        LazyVerticalGrid(GridCells.Adaptive(240.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Con listas en el resultado, primero las 8 mejores canciones y luego las listas (así se ven sin bajar hasta el final)
+            val top = if (pls.isNotEmpty() && vids.size > 8) 8 else vids.size
+            if (vids.isNotEmpty()) item(span = full) { H(if (pl.isNotEmpty()) plName else if (sent.isEmpty()) "Lo más escuchado en Colombia" else "Canciones y videos") }
+            itemsIndexed(vids.take(top), key = { i, v -> v.id + "#" + i }) { i, v -> VidCard(v, false) { NatStreams.playList(ctx, vids, i) } }
+            if (pls.isNotEmpty()) { item(span = full) { H("Listas de reproducción") }
+                itemsIndexed(pls, key = { i, v -> v.id + "#" + i }) { _, v -> VidCard(v, false) { plName = v.title; pl = v.id.removePrefix("pl:") } } }
+            if (top < vids.size) { item(span = full) { H("Más canciones") }
+                itemsIndexed(vids.drop(top), key = { i, v -> v.id + "#m" + i }) { i, v -> VidCard(v, false) { NatStreams.playList(ctx, vids, top + i) } } }
         }
     }
 }

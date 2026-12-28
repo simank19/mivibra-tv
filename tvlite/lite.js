@@ -926,47 +926,45 @@
     layer('<iframe src="' + esc(url) + '" style="width:1700px;height:880px;border:0;border-radius:14px;background:#000" allow="autoplay; fullscreen"></iframe><div style="margin-top:14px">' + f('btn ghost', 'Cerrar', closeLayer, 'ecl') + '</div>');
   }
 
-  // ---------- Música: MiVibra Music Store (lo que publicas) y música libre ----------
-  var SONGS = null;
-  function loadSongs() {
-    if (SONGS) return Promise.resolve(SONGS);
-    return getDoc('app/musica').then(function (x) {
-      var k = Math.max(1, +x.chunks || 1), first = x.items || [], jobs = [];
-      for (var i = 1; i < k; i++) jobs.push(getDoc('app/musica-' + i).then(function (c) { return c.items || []; }));
-      return Promise.all(jobs).then(function (r) { SONGS = [].concat.apply(first, r); return SONGS; });
-    }).catch(function () { SONGS = S.cfg.musicaExtra || []; return SONGS; });
+  // ---------- Música: canciones, videos y listas de YouTube ----------
+  // Lo ya buscado se guarda 7 días en el TV: el cupo diario de búsquedas lo comparten todos los usuarios
+  function ytGet(path, days) {
+    var all = load('ytc', {}), c = all[path];
+    if (c && c.t > Date.now() - days * 864e5) return Promise.resolve(c.l);
+    return getJSON('https://www.googleapis.com/youtube/v3/' + path + '&key=' + encodeURIComponent(S.yt)).then(function (j) {
+      if (j.error) throw new Error(j.error.message || 'error');
+      var l = (j.items || []).map(function (v) {
+        var s = v.snippet || {}, id = v.id || {}, th = s.thumbnails || {}, pl = id.playlistId;
+        var vid = pl || (s.resourceId && s.resourceId.videoId) || (typeof id === 'string' ? id : id.videoId);
+        return vid && !/^(Private|Deleted) video$/.test(s.title || '') ? { id: vid, pl: pl ? 1 : 0, t: ytTxt(s.title), c: ytTxt(s.videoOwnerChannelTitle || s.channelTitle), th: (th.medium || th.default || {}).url || '' } : null;
+      }).filter(Boolean);
+      all = load('ytc', {}); all[path] = { t: Date.now(), l: l };
+      var ks = Object.keys(all).sort(function (a, b) { return all[a].t - all[b].t; }); while (ks.length > 25) delete all[ks.shift()];
+      save('ytc', all); return l;
+    }).catch(function (e) { if (c) return c.l; throw e; });
   }
-  function songUrl(s) {
-    var u = s.u || '';
-    if (s.z || /^mega:|mega\.(nz|co\.nz)\/|mediafire\.com\//i.test(u)) return '';
-    var d = u.match(/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{10,})/) || u.match(/drive\.usercontent\.google\.com\/[^?]*\?(?:[^#]*&)?id=([\w-]{10,})/);
-    if (d) return 'https://drive.usercontent.google.com/download?id=' + d[1] + '&export=download&confirm=t';
-    if (/dropbox\.com\//.test(u)) return u.replace(/[?&]dl=0/, '') + (u.indexOf('?') < 0 ? '?' : '&') + 'raw=1';
-    return /^https?:/.test(u) ? u : '';
-  }
+  function ytTxt(t) { return String(t || '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); }
   SCREENS.music = function (a) {
-    var tab = a.tab || 'store';
-    var head = '<div class="top"><h1>Música</h1><div class="sp"></div>' + [['store', 'MiVibra Music Store'], ['free', 'Música libre'], ['ytm', 'YouTube Music']].map(function (t) {
-      return f('pill' + (tab === t[0] ? ' on' : ''), t[1], function () { if (t[0] === 'ytm') { launchApp('youtube.leanback.v4', '111299001912', { contentTarget: 'https://music.youtube.com' }, null); return; } view.a.tab = t[0]; view.top = 0; rerenderKeep(); }, 'mt' + t[0]); }).join('') + '</div>';
-    if (tab === 'free') return head + '<div id="mlist"><p class="mut">Cargando…</p></div>';
-    if (!SONGS) return head + '<p class="mut" style="font-size:22px">Cargando canciones…</p>';
-    var al = a.al || '', albums = {}, list = SONGS.filter(function (s) { return songUrl(s); });
-    list.forEach(function (s) { if (s.al) albums[s.al] = (albums[s.al] || 0) + 1; });
-    var shown = list.filter(function (s) { return !al || s.al === al; }), lim = a.lim || 120;
-    return head + (list.length ? '<div class="row">' + f('pill' + (!al ? ' on' : ''), 'Todas · ' + list.length, function () { view.a.al = ''; rerenderKeep(); }, 'al_') + Object.keys(albums).slice(0, 60).map(function (x, i) { return f('pill' + (al === x ? ' on' : ''), esc(x), function () { view.a.al = x; view.a.lim = 0; rerenderKeep(); }, 'al' + i); }).join('') + '</div>' : '') +
-      (shown.length ? '<div class="grid">' + shown.slice(0, lim).map(function (s, i) { return f('card sq', '<div class="im"' + bgUrl(s.c) + '>' + (s.c ? '' : '♪') + '</div><div class="tx">' + esc(s.t) + '<small>' + esc(s.a || '') + '</small></div>', function () { playSongs(shown, i); }, 'so' + i); }).join('') +
-        (shown.length > lim ? f('card sq', '<div class="im">Ver más ›</div>', function () { view.a.lim = lim + 120; rerenderKeep(); }, 'somore') : '') + '</div>' : '<p class="mut" style="font-size:22px">Todavía no hay canciones publicadas que se puedan escuchar aquí (las de MEGA y MediaFire se escuchan en la app de Android).</p>');
+    var back = a.pl ? f('pill', '‹ Volver', function () { view.a.pl = ''; view.a.list = null; rerenderKeep(); }, 'mbk') : '';
+    var head = '<div class="top"><h1>Música</h1><div class="sp"></div><input class="f inp" id="mq" data-fid="mq" placeholder="Buscar canción, artista o lista…" value="' + esc(a.q || '') + '" style="min-width:520px">' + f('btn', 'Buscar', function () { view.a.q = $('#mq').value.trim(); view.a.pl = ''; view.a.list = null; rerenderKeep(); }, 'mgo') + '</div>';
+    if (!S.yt) return head + '<p class="mut" style="font-size:22px">Para buscar música, pon la clave de YouTube en Ajustes de la app (celular o Android TV).</p>';
+    var card = function (v, i) { return f('card wide', '<div class="im"' + bgUrl(v.th) + '></div><div class="tx">' + esc(v.t) + '<small>' + (v.pl ? 'Lista · ' : '') + esc(v.c) + '</small></div>', function () { if (v.pl) { view.a.pl = v.id; view.a.plt = v.t; view.a.list = null; view.top = 0; rerenderKeep(); } else openYouTube(v.id); }, 'mv' + i); };
+    if (!a.list) return head + (back ? '<div class="row">' + back + '</div>' : '');
+    var vids = a.list.filter(function (v) { return !v.pl; }), pls = a.list.filter(function (v) { return v.pl; });
+    return head + (back ? '<div class="row">' + back + '</div>' : '') +
+      (vids.length ? '<h2>' + (a.pl ? esc(a.plt || 'Lista') : a.q ? 'Canciones y videos' : 'Lo más escuchado en Colombia') + '</h2><div class="grid">' + vids.map(card).join('') + '</div>' : '') +
+      (pls.length ? '<h2>Listas de reproducción</h2><div class="grid">' + pls.map(function (v, i) { return card(v, 'p' + i); }).join('') + '</div>' : '') +
+      (a.list.length ? '' : '<p class="mut" style="font-size:22px">' + esc(a.err || 'No encontré canciones.') + '</p>');
   };
   SCREENS.music.after = function (a) {
-    if ((a.tab || 'store') === 'store' && !SONGS) loadSongs().then(function () { if (view.n === 'music') rerenderKeep(); });
-    if (a.tab === 'free') getJSON('https://api.audius.co').then(function (j) { return (j.data && j.data[0]) || 'https://api.audius.co'; }, function () { return 'https://api.audius.co'; }).then(function (host) {
-      return getJSON(host + '/v1/tracks/trending?app_name=MiVibraTV&limit=60').then(function (j) {
-        var l = (j.data || []).map(function (t) { return { t: t.title, a: t.user && t.user.name || '', c: t.artwork && (t.artwork['480x480'] || t.artwork['150x150']) || '', url: host + '/v1/tracks/' + t.id + '/stream?app_name=MiVibraTV' }; });
-        var b = $('#mlist'); if (b && view.n === 'music') { b.innerHTML = '<h2>Lo más escuchado hoy</h2><div class="grid">' + l.map(function (s, i) { return f('card sq', '<div class="im"' + bgUrl(s.c) + '></div><div class="tx">' + esc(s.t) + '<small>' + esc(s.a) + '</small></div>', function () { startPlayer(l.map(function (x) { return { u: x.url, title: x.t, sub: x.a, art: x.c }; }), i, false, null, 0, true); }, 'fr' + i); }).join('') + '</div>'; }
-      });
-    }).catch(function () { var b = $('#mlist'); if (b) b.innerHTML = '<p class="mut">No se pudo cargar la música libre.</p>'; });
+    if (a.list || !S.yt) return;
+    var pl = a.pl || '', q = a.q || '';
+    (pl ? ytGet('playlistItems?part=snippet&maxResults=50&playlistId=' + encodeURIComponent(pl), 2)
+      : q ? ytGet('search?part=snippet&type=video,playlist&maxResults=50&regionCode=CO&relevanceLanguage=es&safeSearch=moderate&q=' + encodeURIComponent(q), 7)
+        : ytGet('videos?part=snippet&chart=mostPopular&videoCategoryId=10&regionCode=CO&maxResults=50', .25)
+    ).then(function (l) { a.list = l; a.err = ''; }, function (e) { a.list = []; a.err = /quota/i.test(e.message) ? 'Se acabaron por hoy las búsquedas de YouTube. Vuelven mañana.' : 'YouTube no respondió. Intenta de nuevo.'; })
+      .then(function () { if (view.a === a && (a.pl || '') === pl && (a.q || '') === q) rerenderKeep(); else a.list = null; });
   };
-  function playSongs(list, i) { startPlayer(list.map(function (s) { return { u: songUrl(s), title: s.t, sub: [s.a, s.al].filter(Boolean).join(' · '), art: s.c || '' }; }), i, false, null, 0, true); }
 
   // ---------- Radio ----------
   SCREENS.radio = function (a) {
